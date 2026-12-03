@@ -105,24 +105,6 @@ OPTIONAL_MODEL_FEATURES: Tuple[str, ...] = (
     "media_notas_t",
 )
 
-TEAM_MEMBERS: Tuple[Dict[str, str], ...] = (
-    {
-        "name": "Wilker Ferreira Cunha",
-        "rm": "RM373500",
-        "email": "wilker.ferreiracunha@gmail.com",
-    },
-    {
-        "name": "Tainá Julianotti",
-        "rm": "[PENDENTE — INFORMAR RM]",
-        "email": "tainajulianotti@hotmail.com",
-    },
-    {
-        "name": "Gustavo Schilling Schutt",
-        "rm": "RM371137",
-        "email": "gustaschutt@hotmail.com",
-    },
-)
-
 # Explicit Data Leakage & PII Exclusion Matrix (enforced programmatically)
 FORBIDDEN_LEAKAGE_AND_PII_COLUMNS: Dict[str, str] = {
     # Future cycle t+1 variables (temporal leakage)

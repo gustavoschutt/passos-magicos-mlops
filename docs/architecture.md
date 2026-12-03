@@ -21,7 +21,7 @@ flowchart TD
     J -- "Aprovado" --> L["Unity Catalog Model Registry\nworkspace.passos_magicos.passos_magicos_risco_t1\nAlias @champion (v1)"]
 
     L --> M["03_register_and_inference\nsrc/predict.py (Pydantic v2)"]
-    M --> N["Consumo Principal\nDatabricks Model Serving REST\n(quando ativo na cota)"]
+    M --> N["Consumo Principal\nDatabricks Model Serving REST\n(passos-magicos-risco-t1 | HTTP 200)"]
     M --> O["Alternativa Reprodutivel\nmlflow.pyfunc (@champion)\n+ app/streamlit_app.py"]
 
     N --> P["Monitoramento (src/monitoring.py)\nDelta monitoring_inference_logs (Zero PII)\nData & Score Drift: PSI + Teste KS"]
@@ -47,7 +47,7 @@ flowchart TD
 |---|---|---|
 | **Compute** | Apenas **Serverless Compute** (sem clusters clássicos) | Todo o código (`src/` e notebooks) roda em Python/Pandas/Scikit-learn puro + PySpark apenas para persistência Delta (`spark.createDataFrame(...).saveAsTable(...)`), sem dependências de init-scripts ou clusters clássicos. |
 | **Metastore / Catálogo** | **Unity Catalog** (`workspace`, sem `hive_metastore`) | Tabelas criadas no schema `workspace.passos_magicos`; modelos registrados obrigatoriamente com `mlflow.set_registry_uri("databricks-uc")` e gerenciados por **alias (`@champion`)** em vez dos estágios legados do Workspace Model Registry (HTTP 403). |
-| **Model Serving REST** | Interface `/ml/endpoints` acessível, sujeita a cotas/limites gratuitos | `src/predict.py` inclui `DatabricksServingClient` (via variáveis de ambiente `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_SERVING_ENDPOINT`) **e** camada reprodutível `mlflow.pyfunc` (`models:/...@champion`, logada com `pyfunc_predict_fn="predict_proba"`) + interface Streamlit. Nunca se alega endpoint ativo sem validação HTTP 200 real. |
+| **Model Serving REST** | Endpoint `passos-magicos-risco-t1` ativo (`READY`, `scale-to-zero`) | `src/predict.py` inclui `DatabricksServingClient` (validado via HTTP 200 em `artifacts/serving_endpoint_evidence.json`, lendo `DATABRICKS_HOST`/`DATABRICKS_TOKEN` apenas de variáveis de ambiente) **e** camada reprodutível `mlflow.pyfunc` (`models:/...@champion`, logada com `pyfunc_predict_fn="predict_proba"`) + interface Streamlit. |
 
 ---
 

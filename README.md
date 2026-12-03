@@ -92,6 +92,7 @@ passos-magicos-mlops/
     ├── relatorio_e_slides.md               # Base estrutural do Relatório Técnico e Deck (12 slides)
     ├── relatorio_tecnico_passos_magicos_mlops.pdf  # Relatório Técnico Executivo (PDF)
     ├── apresentacao_passos_magicos_mlops.pptx      # Apresentação Executiva (12 slides)
+    ├── apresentacao_passos_magicos_mlops.mp3       # Narração completa da apresentação (04:21)
     └── roteiro_video_4min45s.md            # Roteiro cronometrado do vídeo demonstrativo (<= 5 min)
 ```
 
@@ -135,9 +136,9 @@ PYTHONPATH=. .venv/bin/python -m nbconvert --to notebook --execute --inplace not
    - `notebooks/01_data_quality_and_features.ipynb` → cria schema `workspace.passos_magicos` e tabelas Delta `bronze_pede_raw`, `silver_pede_unified` e `gold_student_transitions`.
    - `notebooks/02_train_and_evaluate.ipynb` → registra os 8 runs no MLflow Experiment `/Shared/passos-magicos-risco-acompanhamento-t1` com assinatura, `input_example` e gráficos.
    - `notebooks/03_register_and_inference.ipynb` → usa `mlflow.set_registry_uri("databricks-uc")`, registra `workspace.passos_magicos.passos_magicos_risco_t1` com alias `@champion`, executa inferências válidas/inválidas, grava logs Delta em `workspace.passos_magicos.monitoring_inference_logs` e gera relatório de drift PSI/KS.
-5. **Model Serving REST (opcional conforme cota Free Edition)**:
-   - No menu **Serving (`/ml/endpoints`)**, crie um endpoint apontando para `workspace.passos_magicos.passos_magicos_risco_t1` (versão `@champion`).
-   - Configure `DATABRICKS_HOST`, `DATABRICKS_TOKEN` (via Databricks Secrets / variável de ambiente — nunca no código!) e `DATABRICKS_SERVING_ENDPOINT` para alternar o consumo no `Notebook 03` e no `app/streamlit_app.py`. Caso o provisionamento gratuito atinja limite de cota/tempo, o projeto opera integralmente via alternativa reprodutível `mlflow.pyfunc` (`models:/...@champion`) + Streamlit, sem nunca alegar endpoint ativo sem resposta HTTP 200 verificada.
+5. **Model Serving REST (validado ao vivo na Databricks Free Edition)**:
+   - O endpoint **`passos-magicos-risco-t1`** está ativo (`READY`, `scale-to-zero`) servindo `workspace.passos_magicos.passos_magicos_risco_t1` `v1` (`@champion`), com evidência real de chamadas HTTP 200 (zero PII, zero tokens) versionada em `artifacts/serving_endpoint_evidence.json`.
+   - Para consumir via REST, defina `DATABRICKS_HOST`, `DATABRICKS_TOKEN` (via Databricks Secrets / variável de ambiente — nunca no código!) e `DATABRICKS_SERVING_ENDPOINT` ao executar o `Notebook 03` ou o `app/streamlit_app.py`. Em contas/ambientes sem endpoint provisionado, o projeto opera integralmente via alternativa reprodutível `mlflow.pyfunc` (`models:/...@champion`) + fallback local `champion_model.joblib` + Streamlit.
 
 ---
 

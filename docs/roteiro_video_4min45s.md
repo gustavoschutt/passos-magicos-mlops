@@ -63,4 +63,4 @@
 | 2 | Medallion Delta na Databricks + 40/40 checks DQ | 0:50 | 1:25 |
 | 3 | MLflow, CV vs. OOT, calibração, erros e Quality Gate (ADR-002) | 1:10 | 2:35 |
 | 4 | Unity Catalog `@champion` + Deploy/Streamlit (válido vs. inválido) | 1:20 | 3:55 |
-| 5 | Logs sem PII, Drift PSI/KS, `pytest` (30/30) e encerramento | 0:50 | **4:45** |
+| 5 | Logs sem PII, Drift PSI/KS, `pytest` (37/37) e encerramento | 0:50 | **4:45** |
