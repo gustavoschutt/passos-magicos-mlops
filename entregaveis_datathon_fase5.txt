@@ -161,15 +161,13 @@ Arquivos versionados no repositório:
 Base estrutural em Markdown: docs/relatorio_e_slides.md
 
 --------------------------------------------------------------------------------
-10. APRESENTAÇÃO / DEMONSTRAÇÃO (ATÉ 5 MINUTOS — DURAÇÃO VERIFICADA: 04:21)
+10. VÍDEO DEMONSTRATIVO (ATÉ 5 MINUTOS — DURAÇÃO VERIFICADA: 04:21 | FULL HD)
 --------------------------------------------------------------------------------
-Narração completa em áudio MP3 (04:21 — versionada no repositório):
-https://github.com/gustavoschutt/passos-magicos-mlops/blob/main/docs/apresentacao_passos_magicos_mlops.mp3
-Roteiro cronometrado versionado em: docs/roteiro_video_4min45s.md
+Link oficial do vídeo demonstrativo no YouTube (1920x1080 Full HD, 04:21):
+https://youtu.be/6G7qkLthO44
 
---------------------------------------------------------------------------------
-[LEMBRETE EXTRA — FEEDBACK FASE 4] COMPROVANTE / BADGE DATABRICKS (SE APLICÁVEL)
---------------------------------------------------------------------------------
-Link / anexo do comprovante de curso/badge Databricks (caso solicitado no portal):
-[INSERIR LINK OU REMOVER SE NÃO APLICÁVEL NA FASE 5]
+Materiais de apoio versionados no repositório:
+- Narração completa em áudio MP3 (04:21):
+  https://github.com/gustavoschutt/passos-magicos-mlops/blob/main/docs/apresentacao_passos_magicos_mlops.mp3
+- Roteiro cronometrado: docs/roteiro_video_4min45s.md
 ================================================================================
