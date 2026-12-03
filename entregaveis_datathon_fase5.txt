@@ -16,7 +16,7 @@ pessoais identificáveis (PII) de estudantes.
 01. REPOSITÓRIO GITHUB
 --------------------------------------------------------------------------------
 Link público do repositório:
-[INSERIR LINK DO REPOSITÓRIO GITHUB — ex.: https://github.com/<org>/passos-magicos-mlops]
+https://github.com/gustavoschutt/passos-magicos-mlops
 
 Evidências incluídas no repositório:
 - Código modular em src/ (config.py, data.py, features.py, quality.py, train.py,
