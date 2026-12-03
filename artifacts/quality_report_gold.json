@@ -1,0 +1,87 @@
+{
+  "layer": "gold",
+  "passed": true,
+  "executed_count": 9,
+  "passed_count": 9,
+  "failed_count": 0,
+  "checks": [
+    {
+      "name": "non_empty_table",
+      "layer": "gold",
+      "passed": true,
+      "observed": 2001,
+      "expected": ">= 1800 rows",
+      "details": ""
+    },
+    {
+      "name": "required_columns_present",
+      "layer": "gold",
+      "passed": true,
+      "observed": "39/39",
+      "expected": "0 missing columns",
+      "details": "all present"
+    },
+    {
+      "name": "unique_key_student_uid_ano_t",
+      "layer": "gold",
+      "passed": true,
+      "observed": 0,
+      "expected": "0 duplicate key rows",
+      "details": ""
+    },
+    {
+      "name": "no_nulls_in_critical_columns",
+      "layer": "gold",
+      "passed": true,
+      "observed": "0 nulls",
+      "expected": "0 nulls in all critical columns",
+      "details": ""
+    },
+    {
+      "name": "range_inde_t",
+      "layer": "gold",
+      "passed": true,
+      "observed": "min=3.700, max=9.531, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_inde_t1",
+      "layer": "gold",
+      "passed": true,
+      "observed": "min=2.690, max=9.760, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "binary_target_integrity_risco_acompanhamento_t1",
+      "layer": "gold",
+      "passed": true,
+      "observed": "nulls=0, values=[0, 1], prevalence=0.2534",
+      "expected": "0 nulls, values={0,1}, prevalence in [0.05, 0.7]",
+      "details": ""
+    },
+    {
+      "name": "zero_leakage_and_pii_features",
+      "layer": "gold_features",
+      "passed": true,
+      "observed": "0 forbidden columns",
+      "expected": "0 forbidden/leakage/PII columns in feature matrix",
+      "details": ""
+    },
+    {
+      "name": "cross_layer_bronze_silver_gold_consistency",
+      "layer": "gold",
+      "passed": true,
+      "observed": {
+        "bronze_rows": 4092,
+        "dedup_removed": 1,
+        "silver_rows": 4091,
+        "gold_rows": 2001,
+        "orphan_gold_uids": 0
+      },
+      "expected": "silver_rows == 4091, 0 < gold_rows < silver_rows, orphan_uids == 0",
+      "details": ""
+    }
+  ]
+}

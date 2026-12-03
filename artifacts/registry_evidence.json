@@ -1,0 +1,200 @@
+{
+  "registered_at_utc": "2026-12-03T01:36:59.062605+00:00",
+  "environment": "local_mlflow_registry",
+  "registry_uri": "sqlite:///mlflow.db",
+  "model_name": "passos_magicos_risco_t1",
+  "version": "1",
+  "alias": "champion",
+  "alias_uri": "models:/passos_magicos_risco_t1@champion",
+  "source_run_id": "08bbfd1f0b574be4a98a8638d999db58",
+  "source_model_uri": "models:/m-d1ad39d5a35c44dbbca15bf33a80b692",
+  "champion_algorithm": "candidate_hgb_reg",
+  "frozen_threshold": 0.24,
+  "quality_gate_version": "v2_adr002_prevalence_normalized",
+  "quality_gate_approved": true,
+  "input_schema_columns": 34,
+  "input_schema": [
+    {
+      "type": "double",
+      "name": "inde_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "ian_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "ida_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "ieg_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "iaa_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "ips_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "ipp_t",
+      "required": false
+    },
+    {
+      "type": "double",
+      "name": "ipv_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "defasagem_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "idade_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "tempo_passos_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "fase_ord_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "eh_casa_magica_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "mat_t",
+      "required": false
+    },
+    {
+      "type": "double",
+      "name": "por_t",
+      "required": false
+    },
+    {
+      "type": "double",
+      "name": "ing_t",
+      "required": false
+    },
+    {
+      "type": "double",
+      "name": "num_av_t",
+      "required": false
+    },
+    {
+      "type": "double",
+      "name": "media_notas_t",
+      "required": false
+    },
+    {
+      "type": "double",
+      "name": "min_indicador_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "std_indicadores_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "gap_auto_desempenho_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "gap_engajamento_desempenho_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "razao_ida_ieg_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "dist_quartzo_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "dist_ametista_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "academic_composite_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "psychosocial_composite_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "count_ind_below_6_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "tem_nota_ingles_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "abaixo_ametista_t",
+      "required": true
+    },
+    {
+      "type": "double",
+      "name": "em_quartzo_t",
+      "required": true
+    },
+    {
+      "type": "string",
+      "name": "genero_t",
+      "required": true
+    },
+    {
+      "type": "string",
+      "name": "tipo_instituicao_t",
+      "required": true
+    },
+    {
+      "type": "string",
+      "name": "fase_grupo_t",
+      "required": true
+    }
+  ],
+  "output_schema": [
+    {
+      "type": "tensor",
+      "tensor-spec": {
+        "dtype": "float64",
+        "shape": [
+          -1,
+          2
+        ]
+      }
+    }
+  ]
+}

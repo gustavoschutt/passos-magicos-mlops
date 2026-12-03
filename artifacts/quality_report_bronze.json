@@ -1,0 +1,105 @@
+{
+  "layer": "bronze",
+  "passed": true,
+  "executed_count": 12,
+  "passed_count": 12,
+  "failed_count": 0,
+  "checks": [
+    {
+      "name": "non_empty_table",
+      "layer": "bronze_PEDE2022",
+      "passed": true,
+      "observed": 860,
+      "expected": ">= 500 rows",
+      "details": ""
+    },
+    {
+      "name": "required_columns_present",
+      "layer": "bronze_PEDE2022",
+      "passed": true,
+      "observed": "3/3",
+      "expected": "0 missing columns",
+      "details": "all present"
+    },
+    {
+      "name": "unique_key_RA",
+      "layer": "bronze_PEDE2022",
+      "passed": true,
+      "observed": 0,
+      "expected": "0 duplicate key rows",
+      "details": ""
+    },
+    {
+      "name": "non_empty_table",
+      "layer": "bronze_PEDE2023",
+      "passed": true,
+      "observed": 1014,
+      "expected": ">= 500 rows",
+      "details": ""
+    },
+    {
+      "name": "required_columns_present",
+      "layer": "bronze_PEDE2023",
+      "passed": true,
+      "observed": "3/3",
+      "expected": "0 missing columns",
+      "details": "all present"
+    },
+    {
+      "name": "unique_key_RA",
+      "layer": "bronze_PEDE2023",
+      "passed": true,
+      "observed": 0,
+      "expected": "0 duplicate key rows",
+      "details": ""
+    },
+    {
+      "name": "non_empty_table",
+      "layer": "bronze_PEDE2024",
+      "passed": true,
+      "observed": 1156,
+      "expected": ">= 500 rows",
+      "details": ""
+    },
+    {
+      "name": "required_columns_present",
+      "layer": "bronze_PEDE2024",
+      "passed": true,
+      "observed": "3/3",
+      "expected": "0 missing columns",
+      "details": "all present"
+    },
+    {
+      "name": "unique_key_RA",
+      "layer": "bronze_PEDE2024",
+      "passed": true,
+      "observed": 0,
+      "expected": "0 duplicate key rows",
+      "details": ""
+    },
+    {
+      "name": "non_empty_table",
+      "layer": "bronze_PEDE2025",
+      "passed": true,
+      "observed": 1062,
+      "expected": ">= 500 rows",
+      "details": ""
+    },
+    {
+      "name": "required_columns_present",
+      "layer": "bronze_PEDE2025",
+      "passed": true,
+      "observed": "3/3",
+      "expected": "0 missing columns",
+      "details": "all present"
+    },
+    {
+      "name": "unique_key_RA",
+      "layer": "bronze_PEDE2025",
+      "passed": true,
+      "observed": 0,
+      "expected": "0 duplicate key rows",
+      "details": ""
+    }
+  ]
+}

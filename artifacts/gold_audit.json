@@ -1,0 +1,35 @@
+{
+  "transitions": {
+    "2022->2023": {
+      "split": "dev",
+      "matched_students": 600,
+      "excluded_null_inde_t": 0,
+      "excluded_null_inde_t1": 30,
+      "valid_labeled_rows": 570,
+      "positive_count": 140,
+      "positive_rate": 0.2456
+    },
+    "2023->2024": {
+      "split": "dev",
+      "matched_students": 765,
+      "excluded_null_inde_t": 75,
+      "excluded_null_inde_t1": 73,
+      "valid_labeled_rows": 678,
+      "positive_count": 149,
+      "positive_rate": 0.2198
+    },
+    "2024->2025": {
+      "split": "oot_test",
+      "matched_students": 753,
+      "excluded_null_inde_t": 0,
+      "excluded_null_inde_t1": 0,
+      "valid_labeled_rows": 753,
+      "positive_count": 218,
+      "positive_rate": 0.2895
+    }
+  },
+  "gold_total_rows": 2001,
+  "dev_rows": 1248,
+  "oot_test_rows": 753,
+  "persisted_target": "artifacts/local_lakehouse/gold_student_transitions.parquet"
+}

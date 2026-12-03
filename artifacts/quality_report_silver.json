@@ -1,0 +1,167 @@
+{
+  "layer": "silver",
+  "passed": true,
+  "executed_count": 19,
+  "passed_count": 19,
+  "failed_count": 0,
+  "checks": [
+    {
+      "name": "non_empty_table",
+      "layer": "silver",
+      "passed": true,
+      "observed": 4091,
+      "expected": ">= 4000 rows",
+      "details": ""
+    },
+    {
+      "name": "required_columns_present",
+      "layer": "silver",
+      "passed": true,
+      "observed": "25/25",
+      "expected": "0 missing columns",
+      "details": "all present"
+    },
+    {
+      "name": "no_nulls_in_critical_columns",
+      "layer": "silver",
+      "passed": true,
+      "observed": "0 nulls",
+      "expected": "0 nulls in all critical columns",
+      "details": ""
+    },
+    {
+      "name": "unique_key_ano_student_uid",
+      "layer": "silver",
+      "passed": true,
+      "observed": 0,
+      "expected": "0 duplicate key rows",
+      "details": ""
+    },
+    {
+      "name": "range_inde",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=2.690, max=9.760, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ian",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=2.500, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ida",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ieg",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_iaa",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ips",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=2.500, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ipp",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=2.500, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ipv",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=2.500, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_mat",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_por",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ing",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=10.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_idade",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=7.000, max=27.000, out_of_bounds=0",
+      "expected": "all non-null values in [5.0, 35.0]",
+      "details": ""
+    },
+    {
+      "name": "range_tempo_passos",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=7.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 15.0]",
+      "details": ""
+    },
+    {
+      "name": "allowed_values_genero",
+      "layer": "silver",
+      "passed": true,
+      "observed": {
+        "unexpected": [],
+        "invalid_nulls": 0
+      },
+      "expected": "subset of ['Feminino', 'Masculino']",
+      "details": ""
+    },
+    {
+      "name": "allowed_values_pedra",
+      "layer": "silver",
+      "passed": true,
+      "observed": {
+        "unexpected": [],
+        "invalid_nulls": 0
+      },
+      "expected": "subset of ['Ametista', 'Quartzo', 'Topázio', 'Ágata']",
+      "details": ""
+    }
+  ]
+}

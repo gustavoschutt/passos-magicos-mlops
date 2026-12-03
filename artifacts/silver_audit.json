@@ -1,0 +1,28 @@
+{
+  "by_year": {
+    "2022": {
+      "idade_date_bug_fixed": 0,
+      "clamped_rounding_overflows": 0,
+      "casa_magica_count": 0
+    },
+    "2023": {
+      "idade_date_bug_fixed": 399,
+      "clamped_rounding_overflows": 26,
+      "casa_magica_count": 13
+    },
+    "2024": {
+      "idade_date_bug_fixed": 0,
+      "clamped_rounding_overflows": 122,
+      "casa_magica_count": 25
+    },
+    "2025": {
+      "idade_date_bug_fixed": 0,
+      "clamped_rounding_overflows": 0,
+      "casa_magica_count": 30
+    }
+  },
+  "dedup_removed_2025": 1,
+  "linked_2024_to_2025_students": 753,
+  "silver_rows": 4091,
+  "persisted_target": "artifacts/local_lakehouse/silver_pede_unified.parquet"
+}

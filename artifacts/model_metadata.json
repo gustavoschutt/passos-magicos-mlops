@@ -1,0 +1,63 @@
+{
+  "champion_model_name": "candidate_hgb_reg",
+  "frozen_threshold": 0.24,
+  "tier_high_risk_threshold": 0.39,
+  "tier_watch_threshold": 0.14,
+  "feature_columns": [
+    "inde_t",
+    "ian_t",
+    "ida_t",
+    "ieg_t",
+    "iaa_t",
+    "ips_t",
+    "ipp_t",
+    "ipv_t",
+    "defasagem_t",
+    "idade_t",
+    "tempo_passos_t",
+    "fase_ord_t",
+    "eh_casa_magica_t",
+    "mat_t",
+    "por_t",
+    "ing_t",
+    "num_av_t",
+    "media_notas_t",
+    "min_indicador_t",
+    "std_indicadores_t",
+    "gap_auto_desempenho_t",
+    "gap_engajamento_desempenho_t",
+    "razao_ida_ieg_t",
+    "dist_quartzo_t",
+    "dist_ametista_t",
+    "academic_composite_t",
+    "psychosocial_composite_t",
+    "count_ind_below_6_t",
+    "tem_nota_ingles_t",
+    "abaixo_ametista_t",
+    "em_quartzo_t",
+    "genero_t",
+    "tipo_instituicao_t",
+    "fase_grupo_t"
+  ],
+  "optional_feature_columns": [
+    "ipp_t",
+    "mat_t",
+    "por_t",
+    "ing_t",
+    "num_av_t",
+    "media_notas_t"
+  ],
+  "dev_prevalence": 0.231571,
+  "quality_gate_version": "v2_adr002_prevalence_normalized",
+  "quality_gate_approved": true,
+  "quality_gate_reasons": [
+    "APPROVED (v2_adr002_prevalence_normalized): candidate_hgb_reg passed all 7 Quality Gate criteria (PR-AUC=0.4606, +0.0978 vs baseline_heuristic_inde, ROC-AUC=0.7500, Recall=0.7509, Brier=0.1535)."
+  ],
+  "quality_gate_v1_legacy_approved": false,
+  "quality_gate_v1_legacy_reasons": [
+    "FAILED min_pr_auc: observed=0.460569, required=>= 0.5"
+  ],
+  "target_definition": "INDE_{t+1} < 6.0 OR (INDE_{t+1} < 7.0 AND delta_INDE <= -0.3)",
+  "champion_run_id": "08bbfd1f0b574be4a98a8638d999db58",
+  "champion_model_uri": "models:/m-d1ad39d5a35c44dbbca15bf33a80b692"
+}

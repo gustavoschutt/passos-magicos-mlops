@@ -1,0 +1,25 @@
+# Environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
+
+# Secrets & local configs
+.env
+*.secret
+*.key
+*.pem
+
+# Raw data & local MLflow/Lakehouse outputs (zero PII in Git)
+data/
+*.xlsx
+*.xls
+mlruns/
+notebooks/mlruns/
+mlflow.db
+mlartifacts/
+artifacts/local_lakehouse/
+artifacts/inference_logs/
+artifacts/reference_dev_features.parquet
