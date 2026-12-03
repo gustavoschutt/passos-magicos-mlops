@@ -114,12 +114,14 @@ Documentação detalhada: docs/architecture.md (ADR-002) e docs/model_card.md.
 06. DEPLOY E INFERÊNCIA
 --------------------------------------------------------------------------------
 Notebook de demonstração: notebooks/03_register_and_inference.ipynb
-Mecanismo de inferência (executado e validado na Databricks Free Edition):
-- (X) Inferência oficial via mlflow.pyfunc (models:/workspace.passos_magicos.passos_magicos_risco_t1@champion)
-      executada em Serverless Compute + DatabricksServingClient pronto via variáveis de ambiente + Streamlit.
-- ( ) Endpoint REST Databricks Model Serving (passos-magicos-risco-t1): em provisionamento na cota Free Edition
-      (https://dbc-909da1bb-20a4.cloud.databricks.com/ml/endpoints/passos-magicos-risco-t1?o=7474648605539761) —
-      marcar (X) somente após validação HTTP 200.
+Mecanismo de inferência (executado e validado ao vivo na Databricks Free Edition):
+- (X) Endpoint REST Databricks Model Serving ativo e validado via HTTP 200:
+      https://dbc-909da1bb-20a4.cloud.databricks.com/ml/endpoints/passos-magicos-risco-t1?o=7474648605539761
+      Endpoint: passos-magicos-risco-t1 (workspace.passos_magicos.passos_magicos_risco_t1 v1, scale-to-zero)
+      Evidência HTTP 200 (zero tokens, zero PII): artifacts/serving_endpoint_evidence.json
+      Respostas ao vivo: valid_high_risk=0.5580 | valid_watch=0.3492 | valid_stable=0.0460
+- (X) Alternativa reprodutível oficial via mlflow.pyfunc (models:/workspace.passos_magicos.passos_magicos_risco_t1@champion)
+      + DatabricksServingClient (variáveis de ambiente) + Streamlit (app/streamlit_app.py).
 
 Evidência real de entrada válida e inválida (perfis 100% sintéticos, zero PII):
 - Válido Alto Risco (INDE=5.35): prob=0.5580 | Alta Prioridade | triagem=True (27.7 ms)
@@ -159,10 +161,10 @@ Arquivos versionados no repositório:
 Base estrutural em Markdown: docs/relatorio_e_slides.md
 
 --------------------------------------------------------------------------------
-10. VÍDEO DEMONSTRATIVO (ATÉ 5 MINUTOS — ALVO 4min45s COM CÂMERA LIGADA)
+10. APRESENTAÇÃO / DEMONSTRAÇÃO (ATÉ 5 MINUTOS — DURAÇÃO VERIFICADA: 04:21)
 --------------------------------------------------------------------------------
-Link do vídeo (YouTube Não Listado / Drive público):
-[INSERIR LINK DO VÍDEO — VERIFICAR DURAÇÃO <= 05:00 E ACESSO PÚBLICO]
+Narração completa em áudio MP3 (04:21 — versionada no repositório):
+https://github.com/gustavoschutt/passos-magicos-mlops/blob/main/docs/apresentacao_passos_magicos_mlops.mp3
 Roteiro cronometrado versionado em: docs/roteiro_video_4min45s.md
 
 --------------------------------------------------------------------------------

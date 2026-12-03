@@ -1,0 +1,34 @@
+{
+  "validated_at_utc": "2026-12-03T15:06:34.389201+00:00",
+  "endpoint_name": "passos-magicos-risco-t1",
+  "endpoint_url": "https://dbc-909da1bb-20a4.cloud.databricks.com/serving-endpoints/passos-magicos-risco-t1/invocations",
+  "served_model": "workspace.passos_magicos.passos_magicos_risco_t1",
+  "served_version": "1",
+  "http_status": 200,
+  "synthetic_cases_zero_pii": [
+    {
+      "case": "valid_high_risk",
+      "risk_probability": 0.558,
+      "raw_prediction": [
+        0.44203325872851196,
+        0.557966741271488
+      ]
+    },
+    {
+      "case": "valid_watch",
+      "risk_probability": 0.3492,
+      "raw_prediction": [
+        0.6507895176950464,
+        0.34921048230495355
+      ]
+    },
+    {
+      "case": "valid_stable",
+      "risk_probability": 0.046,
+      "raw_prediction": [
+        0.9539670550778241,
+        0.04603294492217592
+      ]
+    }
+  ]
+}
