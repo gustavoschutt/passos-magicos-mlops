@@ -4,7 +4,7 @@
 - **Nome no Unity Catalog (Databricks):** `workspace.passos_magicos.passos_magicos_risco_t1`
 - **Nome no Registry Local (MLflow):** `passos_magicos_risco_t1`
 - **Versão / Alias Promovido:** `v1` (`@champion`)
-- **MLflow Source Run ID (execução de referência):** `08bbfd1f0b574be4a98a8638d999db58` (`models:/m-d1ad39d5a35c44dbbca15bf33a80b692`)
+- **MLflow Source Run ID (Databricks Unity Catalog):** `fbfa5d0828cc429fa00f245739e8e11d` (`Experiment ID: 3331542350448114`)
 - **Algoritmo:** `HistGradientBoostingClassifier` regularizado (`max_iter=100`, `max_depth=3`, `learning_rate=0.03`, `min_samples_leaf=30`, `l2_regularization=5.0`) encapsulado em `sklearn.pipeline.Pipeline` + `ColumnTransformer` (imputação por mediana com indicador de ausência + `StandardScaler` + `OneHotEncoder(handle_unknown="ignore")`).
 - **Threshold Congelado (Dev/Val OOF):** `0,24` (otimizado sob custo assimétrico `3 × FN + 1 × FP` com restrição `Recall >= 0,65`).
 - **Responsáveis:** Wilker Ferreira Cunha, Tainá Julianotti, Gustavo Schilling Schutt (Pós-Tech IA Scientist — FIAP).

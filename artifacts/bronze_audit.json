@@ -1,7 +1,7 @@
 {
   "source_filename": "BASE DE DADOS PEDE - DATATHON.xlsx",
   "source_sha256": "5012427bd235b7edf28746d771344c60481547c515b693e3771091b05b69fcd4",
-  "ingested_at_utc": "2026-12-03T01:35:21.737399+00:00",
+  "ingested_at_utc": "2026-12-03T13:26:39.418446+00:00",
   "sheets": {
     "PEDE2022": {
       "rows": 860,
@@ -37,5 +37,5 @@
     }
   },
   "total_raw_rows": 4092,
-  "persisted_target": "artifacts/local_lakehouse/bronze_pede_raw.parquet"
+  "persisted_target": "workspace.passos_magicos.bronze_pede_raw"
 }

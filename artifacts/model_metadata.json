@@ -58,6 +58,6 @@
     "FAILED min_pr_auc: observed=0.460569, required=>= 0.5"
   ],
   "target_definition": "INDE_{t+1} < 6.0 OR (INDE_{t+1} < 7.0 AND delta_INDE <= -0.3)",
-  "champion_run_id": "08bbfd1f0b574be4a98a8638d999db58",
-  "champion_model_uri": "models:/m-d1ad39d5a35c44dbbca15bf33a80b692"
+  "champion_run_id": "fbfa5d0828cc429fa00f245739e8e11d",
+  "champion_model_uri": "runs:/fbfa5d0828cc429fa00f245739e8e11d/model"
 }

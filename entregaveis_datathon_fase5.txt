@@ -50,8 +50,10 @@ Principais saneamentos e validações documentadas:
 - Total: 40/40 assertions de qualidade aprovadas (incluindo consistência cruzada
   entre camadas e verificação de zero data leakage).
 
-Link/print das tabelas na Databricks:
-[INSERIR LINK OU REFERÊNCIA À CAPTURA NO RELATÓRIO/SLIDES]
+Link/print das tabelas na Databricks (Unity Catalog):
+https://dbc-909da1bb-20a4.cloud.databricks.com/explore/data/workspace/passos_magicos?o=7474648605539761
+Run Serverless de execução NB01 (SUCCESS):
+https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/515760492932104/run/303142883907934
 
 --------------------------------------------------------------------------------
 03. EXPERIMENTOS MLFLOW
@@ -74,8 +76,9 @@ Resumo dos 8 runs registrados (Dev/Val Grouped CV 5x por student_uid, n=1.248):
 - champion_candidate_hgb_reg (OOT 2024->2025 intocado, n=753, thr=0.24):
   PR-AUC=0.5635 | ROC-AUC=0.7862 | Recall=0.7706 | Precision=0.5045 | F1=0.6098 | Brier=0.1718
 
-Link/print dos runs MLflow na Databricks:
-[INSERIR LINK DO EXPERIMENTO OU CAPTURA NO RELATÓRIO/SLIDES]
+Link dos runs MLflow na Databricks (Experiment ID 3331542350448114):
+https://dbc-909da1bb-20a4.cloud.databricks.com/ml/experiments/3331542350448114?o=7474648605539761
+Champion Run ID na Databricks: fbfa5d0828cc429fa00f245739e8e11d
 
 --------------------------------------------------------------------------------
 04. MODELO REGISTRADO (UNITY CATALOG)
@@ -87,8 +90,10 @@ Assinatura verificada: 34 colunas de entrada (double/string; 6 opcionais
 anuláveis: ipp_t, mat_t, por_t, ing_t, num_av_t, media_notas_t) -> tensor
 float64 [-1, 2] (probabilidades calibradas via pyfunc_predict_fn).
 
-Link/print do modelo no Unity Catalog:
-[INSERIR LINK DO MODELO NO UNITY CATALOG OU CAPTURA NO RELATÓRIO/SLIDES]
+Link do modelo no Unity Catalog (status: READY, v1 @champion):
+https://dbc-909da1bb-20a4.cloud.databricks.com/explore/data/models/workspace/passos_magicos/passos_magicos_risco_t1?o=7474648605539761
+Run Serverless de execução NB03 (SUCCESS):
+https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/211076305291762/run/358727741602347
 
 --------------------------------------------------------------------------------
 05. QUALITY GATE DOCUMENTADO
@@ -109,12 +114,12 @@ Documentação detalhada: docs/architecture.md (ADR-002) e docs/model_card.md.
 06. DEPLOY E INFERÊNCIA
 --------------------------------------------------------------------------------
 Notebook de demonstração: notebooks/03_register_and_inference.ipynb
-Mecanismo de inferência:
-- [PREENCHER CONFORME EXECUÇÃO REAL NA DATABRICKS FREE EDITION:]
-  ( ) Endpoint REST Databricks Model Serving ativo e validado via HTTP 200:
-      [INSERIR URL DO ENDPOINT SEM TOKEN, SE ATIVO]
-  (X) Alternativa reprodutível oficial via mlflow.pyfunc (models:/...@champion)
-      + DatabricksServingClient pronto via variáveis de ambiente + Streamlit.
+Mecanismo de inferência (executado e validado na Databricks Free Edition):
+- (X) Inferência oficial via mlflow.pyfunc (models:/workspace.passos_magicos.passos_magicos_risco_t1@champion)
+      executada em Serverless Compute + DatabricksServingClient pronto via variáveis de ambiente + Streamlit.
+- ( ) Endpoint REST Databricks Model Serving (passos-magicos-risco-t1): em provisionamento na cota Free Edition
+      (https://dbc-909da1bb-20a4.cloud.databricks.com/ml/endpoints/passos-magicos-risco-t1?o=7474648605539761) —
+      marcar (X) somente após validação HTTP 200.
 
 Evidência real de entrada válida e inválida (perfis 100% sintéticos, zero PII):
 - Válido Alto Risco (INDE=5.35): prob=0.5580 | Alta Prioridade | triagem=True (27.7 ms)

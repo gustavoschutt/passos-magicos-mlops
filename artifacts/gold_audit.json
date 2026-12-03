@@ -31,5 +31,5 @@
   "gold_total_rows": 2001,
   "dev_rows": 1248,
   "oot_test_rows": 753,
-  "persisted_target": "artifacts/local_lakehouse/gold_student_transitions.parquet"
+  "persisted_target": "workspace.passos_magicos.gold_student_transitions"
 }
