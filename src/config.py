@@ -9,17 +9,18 @@ from typing import Dict, List, Tuple
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_XLSX_CANDIDATES = [
-    os.environ.get("PEDE_XLSX_PATH", ""),
-    str(PROJECT_ROOT.parent / "BASE DE DADOS PEDE - DATATHON.xlsx"),
-    str(PROJECT_ROOT / "data" / "BASE DE DADOS PEDE - DATATHON.xlsx"),
-]
-
 # Databricks Unity Catalog coordinates (Free Edition Serverless)
 DATABRICKS_CATALOG = os.environ.get("DATABRICKS_CATALOG", "workspace")
 DATABRICKS_SCHEMA = os.environ.get("DATABRICKS_SCHEMA", "passos_magicos")
 UC_MODEL_NAME = f"{DATABRICKS_CATALOG}.{DATABRICKS_SCHEMA}.passos_magicos_risco_t1"
 CHAMPION_ALIAS = "champion"
+
+DEFAULT_XLSX_CANDIDATES = [
+    os.environ.get("PEDE_XLSX_PATH", ""),
+    f"/Volumes/{DATABRICKS_CATALOG}/{DATABRICKS_SCHEMA}/raw_files/BASE DE DADOS PEDE - DATATHON.xlsx",
+    str(PROJECT_ROOT.parent / "BASE DE DADOS PEDE - DATATHON.xlsx"),
+    str(PROJECT_ROOT / "data" / "BASE DE DADOS PEDE - DATATHON.xlsx"),
+]
 
 BRONZE_TABLE = f"{DATABRICKS_CATALOG}.{DATABRICKS_SCHEMA}.bronze_pede_raw"
 SILVER_TABLE = f"{DATABRICKS_CATALOG}.{DATABRICKS_SCHEMA}.silver_pede_unified"
