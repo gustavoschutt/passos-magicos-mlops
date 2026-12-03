@@ -86,7 +86,11 @@ def configure_mlflow(
     if is_databricks():
         mlflow.set_tracking_uri("databricks")
         mlflow.set_registry_uri("databricks-uc")
-        exp_path = f"/Shared/{experiment_name}"
+        exp_path = (
+            experiment_name
+            if experiment_name.startswith("/")
+            else f"/Shared/{experiment_name}"
+        )
         mlflow.set_experiment(exp_path)
         return exp_path
 
