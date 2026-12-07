@@ -1,8 +1,8 @@
 {
   "layer": "silver",
   "passed": true,
-  "executed_count": 19,
-  "passed_count": 19,
+  "executed_count": 25,
+  "passed_count": 25,
   "failed_count": 0,
   "checks": [
     {
@@ -17,7 +17,7 @@
       "name": "required_columns_present",
       "layer": "silver",
       "passed": true,
-      "observed": "25/25",
+      "observed": "26/26",
       "expected": "0 missing columns",
       "details": "all present"
     },
@@ -137,8 +137,48 @@
       "name": "range_tempo_passos",
       "layer": "silver",
       "passed": true,
-      "observed": "min=0.000, max=7.000, out_of_bounds=0",
+      "observed": "min=0.000, max=9.000, out_of_bounds=0",
       "expected": "all non-null values in [0.0, 15.0]",
+      "details": ""
+    },
+    {
+      "name": "range_defasagem",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=-8.000, max=3.000, out_of_bounds=0",
+      "expected": "all non-null values in [-8.0, 5.0]",
+      "details": ""
+    },
+    {
+      "name": "range_num_av",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=6.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 10.0]",
+      "details": ""
+    },
+    {
+      "name": "range_ano_ingresso",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=2016.000, max=2025.000, out_of_bounds=0",
+      "expected": "all non-null values in [2015.0, 2025.0]",
+      "details": ""
+    },
+    {
+      "name": "range_fase_ord_harmonizada",
+      "layer": "silver",
+      "passed": true,
+      "observed": "min=0.000, max=13.000, out_of_bounds=0",
+      "expected": "all non-null values in [0.0, 13.0]",
+      "details": ""
+    },
+    {
+      "name": "longitudinal_monotonicity_tempo_passos",
+      "layer": "silver",
+      "passed": true,
+      "observed": 0,
+      "expected": "0 regressions (delta >= 0 across years)",
       "details": ""
     },
     {
@@ -154,6 +194,17 @@
     },
     {
       "name": "allowed_values_pedra",
+      "layer": "silver",
+      "passed": true,
+      "observed": {
+        "unexpected": [],
+        "invalid_nulls": 0
+      },
+      "expected": "subset of ['Ametista', 'Quartzo', 'Topázio', 'Ágata']",
+      "details": ""
+    },
+    {
+      "name": "allowed_values_pedra_anterior",
       "layer": "silver",
       "passed": true,
       "observed": {

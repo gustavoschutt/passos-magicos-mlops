@@ -1,28 +1,40 @@
 {
+  "reprocessed_from_bronze": true,
   "by_year": {
     "2022": {
       "idade_date_bug_fixed": 0,
       "clamped_rounding_overflows": 0,
-      "casa_magica_count": 0
+      "casa_magica_count": 0,
+      "pedra_anterior_non_null": 462
     },
     "2023": {
       "idade_date_bug_fixed": 399,
       "clamped_rounding_overflows": 26,
-      "casa_magica_count": 13
+      "casa_magica_count": 13,
+      "pedra_anterior_non_null": 600
     },
     "2024": {
       "idade_date_bug_fixed": 0,
       "clamped_rounding_overflows": 122,
-      "casa_magica_count": 25
+      "casa_magica_count": 25,
+      "pedra_anterior_non_null": 690
     },
     "2025": {
       "idade_date_bug_fixed": 0,
       "clamped_rounding_overflows": 0,
-      "casa_magica_count": 30
+      "casa_magica_count": 30,
+      "pedra_anterior_non_null": 754
     }
   },
   "dedup_removed_2025": 1,
   "linked_2024_to_2025_students": 753,
+  "unlinked_2025_veterans_null_inde24": 13,
+  "longitudinal_audit": {
+    "students_with_gender_mismatch_across_years": 12,
+    "students_with_dob_hash_mismatch_across_years": 287,
+    "unlinked_2025_veterans_null_inde24": 13,
+    "ano_ingresso_reconciled_rows": 314
+  },
   "silver_rows": 4091,
   "persisted_target": "workspace.passos_magicos.silver_pede_unified"
 }

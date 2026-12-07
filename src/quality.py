@@ -143,6 +143,52 @@ def check_unique_key(
     )
 
 
+def check_max_duplicate_content(
+    df: pd.DataFrame,
+    layer: str,
+    subset_columns: Sequence[str],
+    max_duplicate_rows: int = 0,
+    check_name: Optional[str] = None,
+) -> QualityCheckResult:
+    """Check duplicate content rows (e.g. identical student with two RAs) ignoring all-null keys."""
+    valid = df.dropna(subset=list(subset_columns))
+    dup_rows = int(valid.duplicated(subset=list(subset_columns), keep="first").sum())
+    return QualityCheckResult(
+        name=check_name or f"content_duplicates_{'_'.join(subset_columns)}",
+        layer=layer,
+        passed=dup_rows <= max_duplicate_rows,
+        observed=dup_rows,
+        expected=f"<= {max_duplicate_rows} duplicate content rows",
+        details=f"checked_non_null_rows={len(valid)}",
+    )
+
+
+def check_longitudinal_monotonicity(
+    df: pd.DataFrame,
+    layer: str,
+    entity_col: str,
+    time_col: str,
+    value_col: str,
+    allow_equal: bool = True,
+) -> QualityCheckResult:
+    """Verify that a longitudinal variable (e.g., tempo_passos) never decreases across years for a student."""
+    sub = df[[entity_col, time_col, value_col]].dropna().sort_values([entity_col, time_col])
+    diffs = sub.groupby(entity_col)[value_col].diff()
+    if allow_equal:
+        regressions = int((diffs < 0).sum())
+        expected_msg = "0 regressions (delta >= 0 across years)"
+    else:
+        regressions = int((diffs <= 0).sum())
+        expected_msg = "0 non-increasing transitions (delta > 0 across years)"
+    return QualityCheckResult(
+        name=f"longitudinal_monotonicity_{value_col}",
+        layer=layer,
+        passed=regressions == 0,
+        observed=regressions,
+        expected=expected_msg,
+    )
+
+
 def check_numeric_range(
     df: pd.DataFrame,
     layer: str,

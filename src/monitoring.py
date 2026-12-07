@@ -1,15 +1,20 @@
-"""Production monitoring: zero-PII inference logging and Data/Score Drift detection (PSI + KS).
+"""Production monitoring: zero-PII inference logging and Data/Categorical/Score Drift detection.
 
 Design invariants:
 - ZERO personally identifiable information (PII) is accepted or persisted in inference logs.
-- Both Delta (Databricks Unity Catalog) and local JSONL persistence are supported.
-- Drift checks combine Population Stability Index (PSI) and two-sample Kolmogorov-Smirnov (KS).
+- 100% schema parity between `InferenceLogRecord` and `MONITORED_DRIFT_FEATURES` (+ categoricals).
+- Missing monitored columns NEVER fail silently: `evaluate_batch_drift` surfaces them explicitly.
+- Both numeric drift (PSI + KS + null shift) and categorical drift (PSI + TVD + unseen share)
+  are monitored.
+- `run_drift_simulation` recomputes `add_engineered_features` after perturbing raw columns and
+  uses out-of-fold (`oof_risk_score`) Dev probabilities for unbiased Score PSI.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import warnings
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -30,6 +35,7 @@ from src.config import (
     RANDOM_STATE,
     format_repo_relative_path,
 )
+from src.features import add_engineered_features
 
 MONITORED_DRIFT_FEATURES: List[str] = [
     "inde_t",
@@ -46,15 +52,24 @@ MONITORED_DRIFT_FEATURES: List[str] = [
     "fase_ord_t",
 ]
 
+MONITORED_CATEGORICAL_FEATURES: List[str] = [
+    "fase_grupo_t",
+    "tipo_instituicao_t",
+    "genero_t",
+    "pedra_anterior_t",
+]
+
 PSI_WARNING_THRESHOLD = 0.10
 PSI_CRITICAL_THRESHOLD = 0.25
 KS_ALPHA = 0.01
 KS_MIN_EFFECT = 0.12
+TVD_WARNING_THRESHOLD = 0.10
+TVD_CRITICAL_THRESHOLD = 0.20
 
 
 @dataclass
 class InferenceLogRecord:
-    """Structured, zero-PII inference telemetry record."""
+    """Structured, zero-PII inference telemetry record with 100% parity to drift features."""
 
     request_id: str
     timestamp_utc: str
@@ -67,12 +82,24 @@ class InferenceLogRecord:
     risk_probability: Optional[float] = None
     flagged_for_triage: Optional[bool] = None
     priority_tier: Optional[str] = None
+    # Complete set of 12 MONITORED_DRIFT_FEATURES (zero PII)
     inde_t: Optional[float] = None
     ida_t: Optional[float] = None
     ieg_t: Optional[float] = None
+    iaa_t: Optional[float] = None
+    ips_t: Optional[float] = None
+    ipp_t: Optional[float] = None
     ipv_t: Optional[float] = None
+    ian_t: Optional[float] = None
+    defasagem_t: Optional[float] = None
+    idade_t: Optional[float] = None
+    tempo_passos_t: Optional[float] = None
+    fase_ord_t: Optional[float] = None
+    # Complete set of MONITORED_CATEGORICAL_FEATURES (zero PII)
     fase_grupo_t: Optional[str] = None
     tipo_instituicao_t: Optional[str] = None
+    genero_t: Optional[str] = None
+    pedra_anterior_t: Optional[str] = None
     error_summary: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -83,7 +110,7 @@ def _prepare_inference_logs_for_spark(
     dicts: Sequence[Dict[str, Any]],
 ) -> Tuple[List[Dict[str, Any]], Any]:
     """Convert InferenceLogRecord dicts to Spark-Connect-safe typed rows + explicit StructType."""
-    float_cols = {"latency_ms", "risk_probability", "inde_t", "ida_t", "ieg_t", "ipv_t"}
+    float_cols = {"latency_ms", "risk_probability"} | set(MONITORED_DRIFT_FEATURES)
     bool_cols = {"flagged_for_triage"}
     str_cols = {
         "request_id",
@@ -96,6 +123,8 @@ def _prepare_inference_logs_for_spark(
         "priority_tier",
         "fase_grupo_t",
         "tipo_instituicao_t",
+        "genero_t",
+        "pedra_anterior_t",
         "error_summary",
     }
 
@@ -131,12 +160,14 @@ def _prepare_inference_logs_for_spark(
                 T.StructField("risk_probability", T.DoubleType(), nullable=True),
                 T.StructField("flagged_for_triage", T.BooleanType(), nullable=True),
                 T.StructField("priority_tier", T.StringType(), nullable=True),
-                T.StructField("inde_t", T.DoubleType(), nullable=True),
-                T.StructField("ida_t", T.DoubleType(), nullable=True),
-                T.StructField("ieg_t", T.DoubleType(), nullable=True),
-                T.StructField("ipv_t", T.DoubleType(), nullable=True),
+                *[
+                    T.StructField(col, T.DoubleType(), nullable=True)
+                    for col in MONITORED_DRIFT_FEATURES
+                ],
                 T.StructField("fase_grupo_t", T.StringType(), nullable=True),
                 T.StructField("tipo_instituicao_t", T.StringType(), nullable=True),
+                T.StructField("genero_t", T.StringType(), nullable=True),
+                T.StructField("pedra_anterior_t", T.StringType(), nullable=True),
                 T.StructField("error_summary", T.StringType(), nullable=True),
             ]
         )
@@ -191,7 +222,12 @@ def load_inference_logs(
 ) -> pd.DataFrame:
     """Read recent inference logs from Databricks Delta or local JSONL."""
     if spark is not None:
-        return spark.table(MONITORING_LOGS_TABLE).orderBy("timestamp_utc", ascending=False).limit(limit).toPandas()
+        return (
+            spark.table(MONITORING_LOGS_TABLE)
+            .orderBy("timestamp_utc", ascending=False)
+            .limit(limit)
+            .toPandas()
+        )
 
     paths = path_config or PathConfig()
     log_file = paths.artifacts_dir / "inference_logs" / "inference_logs.jsonl"
@@ -225,7 +261,6 @@ def compute_psi(
     quantiles = np.linspace(0.0, 1.0, n_bins + 1)
     edges = np.unique(np.quantile(ref, quantiles))
     if len(edges) < 3:
-        # Degenerate/constant feature (e.g. discrete 2 values) -> fallback to value counts
         cats = np.union1d(np.unique(ref), np.unique(cur))
         ref_props = np.array([(ref == c).mean() for c in cats], dtype=float)
         cur_props = np.array([(cur == c).mean() for c in cats], dtype=float)
@@ -246,6 +281,42 @@ def compute_psi(
     return max(0.0, psi_val)
 
 
+def compute_categorical_drift(
+    reference_series: pd.Series,
+    current_series: pd.Series,
+    eps: float = 1e-6,
+) -> Dict[str, Any]:
+    """Compute categorical PSI, Total Variation Distance (TVD), and unseen category share."""
+    ref_s = reference_series.fillna("MISSING").astype(str)
+    cur_s = current_series.fillna("MISSING").astype(str)
+    ref_dist = ref_s.value_counts(normalize=True).to_dict()
+    cur_dist = cur_s.value_counts(normalize=True).to_dict()
+
+    all_cats = sorted(set(ref_dist.keys()) | set(cur_dist.keys()))
+    ref_p = np.array([ref_dist.get(c, 0.0) for c in all_cats], dtype=float)
+    cur_p = np.array([cur_dist.get(c, 0.0) for c in all_cats], dtype=float)
+
+    tvd = float(0.5 * np.sum(np.abs(cur_p - ref_p)))
+    unseen_cats = [c for c in cur_dist.keys() if c not in ref_dist]
+    unseen_share = float(sum(cur_dist[c] for c in unseen_cats))
+
+    ref_c = np.clip(ref_p, eps, None)
+    cur_c = np.clip(cur_p, eps, None)
+    ref_c = ref_c / ref_c.sum()
+    cur_c = cur_c / cur_c.sum()
+    psi = max(0.0, float(np.sum((cur_c - ref_c) * np.log(cur_c / ref_c))))
+
+    return {
+        "psi": round(psi, 4),
+        "psi_status": classify_psi(psi),
+        "tvd": round(tvd, 4),
+        "unseen_categories": unseen_cats,
+        "unseen_share": round(unseen_share, 4),
+        "ref_distribution": {k: round(float(v), 4) for k, v in ref_dist.items()},
+        "cur_distribution": {k: round(float(v), 4) for k, v in cur_dist.items()},
+    }
+
+
 def classify_psi(psi_val: float) -> str:
     if psi_val >= PSI_CRITICAL_THRESHOLD:
         return "SEVERE_DRIFT"
@@ -259,19 +330,28 @@ def evaluate_batch_drift(
     current_df: pd.DataFrame,
     batch_name: str,
     monitored_features: Sequence[str] = MONITORED_DRIFT_FEATURES,
+    monitored_categorical_features: Optional[Sequence[str]] = None,
     ref_scores: Optional[np.ndarray] = None,
     cur_scores: Optional[np.ndarray] = None,
+    strict_schema: bool = False,
 ) -> Dict[str, Any]:
-    """Compute per-feature PSI, KS test, mean/null shifts, and optional score drift."""
+    """Compute per-feature numeric (PSI+KS+null shift), categorical (PSI+TVD), and score drift.
+
+    Never silently skips missing monitored features: records them in `missing_monitored_features`,
+    emits a warning, and raises ValueError if `strict_schema=True`.
+    """
     if len(reference_df) == 0 or len(current_df) == 0:
         raise ValueError("reference_df e current_df não podem ser vazios para cálculo de drift.")
 
     feature_reports: List[Dict[str, Any]] = []
+    categorical_reports: List[Dict[str, Any]] = []
     severe_features: List[str] = []
     moderate_features: List[str] = []
+    missing_monitored: List[str] = []
 
     for col in monitored_features:
         if col not in reference_df.columns or col not in current_df.columns:
+            missing_monitored.append(col)
             continue
         ref_s = pd.to_numeric(reference_df[col], errors="coerce")
         cur_s = pd.to_numeric(current_df[col], errors="coerce")
@@ -313,6 +393,37 @@ def evaluate_batch_drift(
             }
         )
 
+    # Categorical drift evaluation (uses monitored_categorical_features if supplied, or auto-detects defaults)
+    cat_cols_to_check = (
+        list(monitored_categorical_features)
+        if monitored_categorical_features is not None
+        else [c for c in MONITORED_CATEGORICAL_FEATURES if c in reference_df.columns]
+    )
+    for col in cat_cols_to_check:
+        if col not in reference_df.columns or col not in current_df.columns:
+            missing_monitored.append(col)
+            continue
+        cat_res = compute_categorical_drift(reference_df[col], current_df[col])
+        cat_res["feature"] = col
+        categorical_reports.append(cat_res)
+        if (
+            cat_res["psi_status"] == "SEVERE_DRIFT"
+            or cat_res["tvd"] >= TVD_CRITICAL_THRESHOLD
+            or cat_res["unseen_share"] >= 0.10
+        ):
+            severe_features.append(col)
+        elif cat_res["psi_status"] == "MODERATE_DRIFT" or cat_res["tvd"] >= TVD_WARNING_THRESHOLD:
+            moderate_features.append(col)
+
+    if missing_monitored:
+        msg = (
+            f"[{batch_name}] Colunas monitoradas ausentes no cálculo de drift: "
+            f"{missing_monitored}"
+        )
+        if strict_schema:
+            raise ValueError(msg)
+        warnings.warn(msg, UserWarning, stacklevel=2)
+
     score_drift: Optional[Dict[str, Any]] = None
     if ref_scores is not None and cur_scores is not None:
         s_psi = compute_psi(ref_scores, cur_scores)
@@ -329,7 +440,11 @@ def evaluate_batch_drift(
     overall_status = "STABLE"
     if len(severe_features) > 0 or (score_drift and score_drift["score_psi_status"] == "SEVERE_DRIFT"):
         overall_status = "CRITICAL_DRIFT"
-    elif len(moderate_features) > 0 or (score_drift and score_drift["score_psi_status"] == "MODERATE_DRIFT"):
+    elif (
+        len(moderate_features) > 0
+        or len(missing_monitored) > 0
+        or (score_drift and score_drift["score_psi_status"] == "MODERATE_DRIFT")
+    ):
         overall_status = "WARNING_DRIFT"
 
     return {
@@ -340,10 +455,13 @@ def evaluate_batch_drift(
         "overall_status": overall_status,
         "n_severe_features": len(severe_features),
         "n_moderate_features": len(moderate_features),
+        "n_missing_monitored_features": len(missing_monitored),
+        "missing_monitored_features": missing_monitored,
         "severe_features": severe_features,
         "moderate_features": moderate_features,
         "score_drift": score_drift,
         "features": feature_reports,
+        "categorical_features": categorical_reports,
     }
 
 
@@ -352,26 +470,43 @@ def run_drift_simulation(
     oot_df: pd.DataFrame,
     score_fn: Callable[[pd.DataFrame], np.ndarray],
     path_config: Optional[PathConfig] = None,
+    ref_scores: Optional[np.ndarray] = None,
 ) -> Dict[str, Any]:
-    """Run documented drift comparison: Healthy Batch vs Real OOT (2024->2025) vs Simulated Severe Drift."""
+    """Run documented drift comparison: Healthy Batch vs Real OOT (2024->2025) vs Simulated Severe Drift.
+
+    Fixes CRIT-04 and MED-03:
+    - Always recomputes `add_engineered_features(...)` after perturbing raw columns so derived
+      features remain 100% consistent with mutated raw inputs.
+    - Uses unbiased Dev OOF scores (`oof_risk_score`) when available instead of in-sample scores.
+    """
     paths = path_config or PathConfig()
     paths.ensure_dirs()
     rng = np.random.default_rng(RANDOM_STATE)
 
-    # 1. Healthy batch (in-distribution sample with minimal normal noise)
-    healthy_df = reference_df.sample(n=min(300, len(reference_df)), replace=True, random_state=RANDOM_STATE).copy()
+    # Ensure deterministic reference/OOT engineering
+    ref_clean = add_engineered_features(reference_df.reset_index(drop=True))
+    oot_clean = add_engineered_features(oot_df.reset_index(drop=True))
+
+    # 1. Healthy batch (in-distribution sample with minimal normal noise + re-engineered features)
+    healthy_df = ref_clean.sample(
+        n=min(300, len(ref_clean)), replace=True, random_state=RANDOM_STATE
+    ).reset_index(drop=True)
     for col in ("inde_t", "ida_t", "ieg_t", "ipv_t"):
         if col in healthy_df.columns:
             noise = rng.normal(0.0, 0.05, size=len(healthy_df))
             healthy_df[col] = (healthy_df[col] + noise).clip(0.0, 10.0)
+    healthy_df = add_engineered_features(healthy_df)
 
-    # 2. Simulated Severe Drift batch (structural drop in academic & engagement indicators + missingness spike)
-    drifted_df = reference_df.sample(n=min(300, len(reference_df)), replace=True, random_state=RANDOM_STATE + 1).copy()
+    # 2. Simulated Severe Drift batch (structural drop + missingness spike + re-engineered features)
+    drifted_df = ref_clean.sample(
+        n=min(300, len(ref_clean)), replace=True, random_state=RANDOM_STATE + 1
+    ).reset_index(drop=True)
     shifts = {"inde_t": -1.4, "ida_t": -1.8, "ieg_t": -1.6, "ipv_t": -1.2, "ips_t": -0.9}
     for col, delta in shifts.items():
         if col in drifted_df.columns:
-            drifted_df[col] = (drifted_df[col] + delta + rng.normal(0, 0.25, size=len(drifted_df))).clip(0.0, 10.0)
-    # Inject +20 p.p. additional missingness in ipp_t (sampled from non-null rows) to test null-shift detector
+            drifted_df[col] = (
+                drifted_df[col] + delta + rng.normal(0, 0.25, size=len(drifted_df))
+            ).clip(0.0, 10.0)
     non_null_ipp = drifted_df.index[drifted_df["ipp_t"].notna()]
     n_to_null = min(len(non_null_ipp), int(round(0.20 * len(drifted_df))))
     if n_to_null > 0:
@@ -381,23 +516,46 @@ def run_drift_simulation(
             .to_numpy()
         )
         drifted_df.loc[miss_idx, "ipp_t"] = np.nan
+    drifted_df = add_engineered_features(drifted_df)
 
-    ref_scores = score_fn(reference_df)
+    # Use unbiased OOF scores for reference baseline when available (MED-03)
+    if ref_scores is not None:
+        baseline_ref_scores = np.asarray(ref_scores, dtype=float)
+        ref_scores_source = "explicit_dev_oof"
+    elif "oof_risk_score" in reference_df.columns and reference_df["oof_risk_score"].notna().all():
+        baseline_ref_scores = reference_df["oof_risk_score"].to_numpy(dtype=float)
+        ref_scores_source = "reference_parquet_dev_oof"
+    else:
+        baseline_ref_scores = score_fn(ref_clean)
+        ref_scores_source = "in_sample_fallback"
+
     healthy_scores = score_fn(healthy_df)
-    oot_scores = score_fn(oot_df)
+    oot_scores = score_fn(oot_clean)
     drifted_scores = score_fn(drifted_df)
 
     rep_healthy = evaluate_batch_drift(
-        reference_df, healthy_df, batch_name="lote_saudavel_simulado",
-        ref_scores=ref_scores, cur_scores=healthy_scores,
+        ref_clean,
+        healthy_df,
+        batch_name="lote_saudavel_simulado",
+        ref_scores=baseline_ref_scores,
+        cur_scores=healthy_scores,
+        strict_schema=True,
     )
     rep_oot = evaluate_batch_drift(
-        reference_df, oot_df, batch_name="lote_real_oot_2024_2025",
-        ref_scores=ref_scores, cur_scores=oot_scores,
+        ref_clean,
+        oot_clean,
+        batch_name="lote_real_oot_2024_2025",
+        ref_scores=baseline_ref_scores,
+        cur_scores=oot_scores,
+        strict_schema=True,
     )
     rep_drifted = evaluate_batch_drift(
-        reference_df, drifted_df, batch_name="lote_drift_severo_simulado",
-        ref_scores=ref_scores, cur_scores=drifted_scores,
+        ref_clean,
+        drifted_df,
+        batch_name="lote_drift_severo_simulado",
+        ref_scores=baseline_ref_scores,
+        cur_scores=drifted_scores,
+        strict_schema=True,
     )
 
     # Generate comparison plot
@@ -429,6 +587,8 @@ def run_drift_simulation(
     plt.close(fig)
 
     report_bundle = {
+        "ref_scores_source": ref_scores_source,
+        "engineered_features_recomputed": True,
         "healthy_batch": rep_healthy,
         "real_oot_batch": rep_oot,
         "simulated_drifted_batch": rep_drifted,

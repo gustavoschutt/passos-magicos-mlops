@@ -1,0 +1,69 @@
+bundle:
+  name: passos-magicos-mlops
+
+sync:
+  exclude:
+    - ".git/**"
+    - ".venv/**"
+    - ".pytest_cache/**"
+    - "mlruns/**"
+    - "mlflow.db"
+    - "**/__pycache__/**"
+    - "docs/*.mp3"
+    - "docs/*.pptx"
+    - "docs/*.pdf"
+
+resources:
+  jobs:
+    passos_magicos_mlops_pipeline:
+      name: "[${bundle.target}] Passos Magicos MLOps Pipeline (01 -> 02 -> 03)"
+      description: >-
+        Pipeline ponta a ponta Medallion (Bronze->Silver->Gold), treinamento MLflow com
+        Quality Gate a priori (ADR-002), registro Unity Catalog (@champion) e monitoramento
+        de Data/Categorical/Score Drift (Datathon Fase 5 FIAP - Passos Magicos).
+      performance_target: PERFORMANCE_OPTIMIZED
+      tags:
+        aidevkit_project: "ai-dev-kit"
+        project: "passos-magicos-mlops"
+        rubric_phase: "datathon-fase-5"
+      environments:
+        - environment_key: serverless_ml_env
+          spec:
+            environment_version: "4"
+            dependencies:
+              - "openpyxl==3.1.5"
+              - "pydantic==2.13.5"
+              - "scikit-learn==1.6.1"
+              - "scipy==1.15.3"
+              - "cloudpickle==3.0.0"
+      tasks:
+        - task_key: 01_data_quality_and_features
+          description: "Ingestao Bronze sem PII -> Silver reprocessavel -> Gold longitudinal + COMMENTs UC."
+          environment_key: serverless_ml_env
+          notebook_task:
+            notebook_path: ./notebooks/01_data_quality_and_features.ipynb
+        - task_key: 02_train_and_evaluate
+          description: "Experimentos MLflow, calibracao group-aware, threshold OOF aninhado e Quality Gate."
+          depends_on:
+            - task_key: 01_data_quality_and_features
+          environment_key: serverless_ml_env
+          notebook_task:
+            notebook_path: ./notebooks/02_train_and_evaluate.ipynb
+        - task_key: 03_register_and_inference
+          description: "Registro UC @champion (PyFunc sem skew), inferencia validada, telemetria e drift."
+          depends_on:
+            - task_key: 02_train_and_evaluate
+          environment_key: serverless_ml_env
+          notebook_task:
+            notebook_path: ./notebooks/03_register_and_inference.ipynb
+
+targets:
+  dev:
+    default: true
+    mode: development
+    workspace:
+      root_path: /Users/gustavoc12inter@gmail.com/.bundle/${bundle.name}/${bundle.target}
+  prod:
+    mode: production
+    workspace:
+      root_path: /Users/gustavoc12inter@gmail.com/.bundle/${bundle.name}/${bundle.target}

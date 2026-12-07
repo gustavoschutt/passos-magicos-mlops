@@ -1,8 +1,8 @@
 {
   "layer": "gold",
   "passed": true,
-  "executed_count": 9,
-  "passed_count": 9,
+  "executed_count": 10,
+  "passed_count": 10,
   "failed_count": 0,
   "checks": [
     {
@@ -17,7 +17,7 @@
       "name": "required_columns_present",
       "layer": "gold",
       "passed": true,
-      "observed": "39/39",
+      "observed": "58/58",
       "expected": "0 missing columns",
       "details": "all present"
     },
@@ -57,8 +57,16 @@
       "name": "binary_target_integrity_risco_acompanhamento_t1",
       "layer": "gold",
       "passed": true,
-      "observed": "nulls=0, values=[0, 1], prevalence=0.2534",
+      "observed": "nulls=0, values=[0, 1], prevalence=0.2544",
       "expected": "0 nulls, values={0,1}, prevalence in [0.05, 0.7]",
+      "details": ""
+    },
+    {
+      "name": "zero_leakage_and_pii_features",
+      "layer": "gold_raw_inputs",
+      "passed": true,
+      "observed": "0 forbidden columns",
+      "expected": "0 forbidden/leakage/PII columns in feature matrix",
       "details": ""
     },
     {

@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 
 from src.config import (
     ALL_MODEL_FEATURES,
@@ -17,9 +18,12 @@ from src.config import (
     OOT_TRANSITIONS,
     PathConfig,
     QUARTZO_CUTOFF,
+    RAW_INPUT_FEATURES,
+    RAW_NUMERIC_INPUT_FEATURES,
     TARGET_COL,
+    TOPAZIO_CUTOFF,
 )
-from src.data import save_dataframe
+from src.data import _canonical_sort_dataframe, save_dataframe
 from src.quality import (
     QualityReport,
     check_binary_target_integrity,
@@ -31,6 +35,15 @@ from src.quality import (
     check_unique_key,
     check_zero_leakage_columns,
 )
+
+PEDRA_ORDINAL_MAP: Dict[str, float] = {
+    "Quartzo": 1.0,
+    "Ágata": 2.0,
+    "Agata": 2.0,
+    "Ametista": 3.0,
+    "Topázio": 4.0,
+    "Topazio": 4.0,
+}
 
 
 def _bucket_fase_grupo(fase_ord: pd.Series) -> pd.Series:
@@ -47,17 +60,47 @@ def _bucket_fase_grupo(fase_ord: pd.Series) -> pd.Series:
     return fase_ord.map(_map)
 
 
+def _inde_to_pedra_ord(inde: pd.Series) -> pd.Series:
+    """Map numeric INDE onto PEDE 2025 official Pedra ordinal scale (1=Quartzo..4=Topázio)."""
+    vals = pd.to_numeric(inde, errors="coerce")
+    return pd.Series(
+        np.select(
+            [
+                vals.isna(),
+                vals <= QUARTZO_CUTOFF,
+                vals <= AMETISTA_CUTOFF,
+                vals <= TOPAZIO_CUTOFF,
+            ],
+            [np.nan, 1.0, 2.0, 3.0],
+            default=4.0,
+        ),
+        index=inde.index,
+        dtype="float64",
+    )
+
+
+def _pedra_label_to_ord(series: pd.Series) -> pd.Series:
+    return series.map(
+        lambda v: PEDRA_ORDINAL_MAP.get(str(v).strip(), np.nan) if pd.notna(v) else np.nan
+    ).astype("float64")
+
+
 def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     """Deterministic intra-cycle (t) feature engineering shared identically by training and serving.
 
     Expects raw `_t` columns from cycle t only; NEVER reads any t+1 column.
+    Collinear exact duplicates (`dist_quartzo_t`, `dist_ametista_t`, `media_notas_t`) are
+    intentionally omitted from model features to preserve permutation importance fidelity.
     """
     out = df.copy()
 
-    # Academic grade average across available subjects
-    out["media_notas_t"] = out[["mat_t", "por_t", "ing_t"]].mean(axis=1, skipna=True)
+    for col in RAW_NUMERIC_INPUT_FEATURES:
+        if col in out.columns:
+            out[col] = pd.to_numeric(out[col], errors="coerce").astype("float64")
+    if "pedra_anterior_t" not in out.columns:
+        out["pedra_anterior_t"] = np.nan
 
-    # Indicator dispersion & floor across the 7 PEDE dimensions
+    # Indicator dispersion & floor across all 7 PEDE dimensions
     ind_cols = ["ian_t", "ida_t", "ieg_t", "iaa_t", "ips_t", "ipp_t", "ipv_t"]
     out["min_indicador_t"] = out[ind_cols].min(axis=1, skipna=True)
     out["std_indicadores_t"] = out[ind_cols].std(axis=1, skipna=True)
@@ -65,30 +108,61 @@ def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     # Diagnostic gaps & domain composites within cycle t (associations, not causal claims)
     out["gap_auto_desempenho_t"] = out["iaa_t"] - out["ida_t"]
     out["gap_engajamento_desempenho_t"] = out["ieg_t"] - out["ida_t"]
-    out["razao_ida_ieg_t"] = out["ida_t"] / (out["ieg_t"].fillna(0.0) + 0.5)
-    out["dist_quartzo_t"] = out["inde_t"] - QUARTZO_CUTOFF
-    out["dist_ametista_t"] = out["inde_t"] - AMETISTA_CUTOFF
+    # Null-safe ratio: preserve NaN when ieg_t or ida_t is missing (never coerce NaN ieg_t -> 0.0)
+    out["razao_ida_ieg_t"] = np.where(
+        out["ida_t"].notna() & out["ieg_t"].notna(),
+        out["ida_t"] / (out["ieg_t"] + 0.5),
+        np.nan,
+    )
     out["academic_composite_t"] = (
         0.5 * out["ida_t"] + 0.3 * out["ieg_t"] + 0.2 * out["ipv_t"]
     )
     out["psychosocial_composite_t"] = 0.5 * out["ips_t"] + 0.5 * out["iaa_t"]
-    out["count_ind_below_6_t"] = (
-        out[["ian_t", "ida_t", "ieg_t", "iaa_t", "ips_t", "ipv_t"]] < QUARTZO_CUTOFF
-    ).sum(axis=1).astype("float64")
 
-    # Structural flags available at end of cycle t (float64 for MLflow nullable-schema safety)
-    out["eh_casa_magica_t"] = out["eh_casa_magica_t"].astype("float64")
+    # Include all 7 indicators (including ipp_t) and normalize by observed count so NaN != good score
+    ind_frame = out[ind_cols]
+    n_obs = ind_frame.notna().sum(axis=1).astype("float64")
+    below_6_cnt = (ind_frame.le(QUARTZO_CUTOFF) & ind_frame.notna()).sum(axis=1).astype("float64")
+    out["count_ind_below_6_t"] = below_6_cnt
+    out["prop_ind_obs_below_6_t"] = np.where(n_obs > 0, below_6_cnt / n_obs, np.nan)
+
+    # Structural & historical t-1 -> t signals (available consistently across 2022-2025)
     out["tem_nota_ingles_t"] = out["ing_t"].notna().astype("float64")
-    out["abaixo_ametista_t"] = (out["inde_t"] < AMETISTA_CUTOFF).astype("float64")
-    out["em_quartzo_t"] = (out["inde_t"] < QUARTZO_CUTOFF).astype("float64")
+    out["abaixo_ametista_t"] = (out["inde_t"] <= AMETISTA_CUTOFF).astype("float64")
+    out["em_quartzo_t"] = (out["inde_t"] <= QUARTZO_CUTOFF).astype("float64")
+
+    pedra_prev_ord = _pedra_label_to_ord(out["pedra_anterior_t"])
+    pedra_curr_ord = _inde_to_pedra_ord(out["inde_t"])
+    out["pedra_anterior_ord_t"] = pedra_prev_ord
+    out["delta_pedra_anterior_t"] = pedra_curr_ord - pedra_prev_ord
+    out["tem_historico_pedra_t"] = pedra_prev_ord.notna().astype("float64")
+
     out["fase_grupo_t"] = _bucket_fase_grupo(out["fase_ord_t"])
 
     return out
 
 
+class FeatureEngineeringTransformer(BaseEstimator, TransformerMixin):
+    """Sklearn-compatible transformer embedding `add_engineered_features` inside the served Pipeline.
+
+    Guarantees zero training-serving skew: both local `pyfunc` and Databricks Model Serving REST
+    receive the exact raw input contract (`RAW_INPUT_FEATURES`) and execute identical engineering.
+    """
+
+    def fit(self, X: pd.DataFrame, y: Any = None) -> "FeatureEngineeringTransformer":
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        df = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X, columns=RAW_INPUT_FEATURES)
+        eng = add_engineered_features(df)
+        return eng[ALL_MODEL_FEATURES].copy()
+
+
 def compute_official_target(inde_t: pd.Series, inde_t1: pd.Series) -> pd.Series:
     """Compute official prospective binary target risco_acompanhamento_t1.
 
+    Aligned with PEDE 2025 official Pedra boundaries:
+    1 if INDE_{t+1} <= 6.0 (Quartzo) OR (INDE_{t+1} <= 7.0 [Ágata] AND delta_INDE <= -0.3).
     Raises ValueError if any input is NaN (never silently collapses NaN into 0 or 1).
     """
     if inde_t.isna().any() or inde_t1.isna().any():
@@ -97,8 +171,8 @@ def compute_official_target(inde_t: pd.Series, inde_t1: pd.Series) -> pd.Series:
             "Nunca colapse NaN silenciosamente na classe positiva ou negativa."
         )
     delta_inde = inde_t1 - inde_t
-    is_risk = (inde_t1 < QUARTZO_CUTOFF) | (
-        (inde_t1 < AMETISTA_CUTOFF) & (delta_inde <= DROP_DELTA_CUTOFF)
+    is_risk = (inde_t1 <= QUARTZO_CUTOFF) | (
+        (inde_t1 <= AMETISTA_CUTOFF) & (delta_inde <= DROP_DELTA_CUTOFF)
     )
     return is_risk.astype("int64")
 
@@ -139,7 +213,7 @@ def build_gold_transitions(
                 "ano_t": int(yr_t),
                 "ano_t1": int(yr_t1),
                 "split": split_label,
-                # Cycle t features ONLY
+                # Cycle t features ONLY (1:1 with RAW_INPUT_FEATURES + audit column eh_casa_magica_t)
                 "inde_t": valid["inde"].astype("float64"),
                 "ian_t": valid["ian"].astype("float64"),
                 "ida_t": valid["ida"].astype("float64"),
@@ -159,6 +233,7 @@ def build_gold_transitions(
                 "num_av_t": valid["num_av"].astype("float64"),
                 "genero_t": valid["genero"].astype(str),
                 "tipo_instituicao_t": valid["tipo_instituicao"].astype(str),
+                "pedra_anterior_t": valid["pedra_anterior"],
                 # Target & audit metadata (NEVER passed to model features!)
                 "inde_t1": valid["inde_next"].astype("float64"),
                 "delta_inde_t1": (valid["inde_next"] - valid["inde"]).astype("float64"),
@@ -179,9 +254,11 @@ def build_gold_transitions(
             "valid_labeled_rows": int(len(gold_chunk)),
             "positive_count": pos_cnt,
             "positive_rate": round(pos_cnt / max(len(gold_chunk), 1), 4),
+            "casa_magica_t1_count": int(gold_chunk["eh_casa_magica_t1"].sum()),
         }
 
     gold_df = pd.concat(frames, ignore_index=True)
+    gold_df = _canonical_sort_dataframe(gold_df, sort_by=["ano_t", "student_uid"])
     gold_df = add_engineered_features(gold_df)
 
     # Strict Gold Quality + Leakage + Cross-Layer Reconciliation assertions
@@ -191,7 +268,9 @@ def build_gold_transitions(
         check_required_columns(
             gold_df,
             layer="gold",
-            required_columns=["student_uid", "ano_t", "ano_t1", "split", TARGET_COL] + ALL_MODEL_FEATURES,
+            required_columns=["student_uid", "ano_t", "ano_t1", "split", TARGET_COL]
+            + RAW_INPUT_FEATURES
+            + ALL_MODEL_FEATURES,
         )
     )
     report.add(check_unique_key(gold_df, layer="gold", key_columns=["student_uid", "ano_t"]))
@@ -205,6 +284,7 @@ def build_gold_transitions(
     report.add(check_numeric_range(gold_df, layer="gold", column="inde_t", min_val=0.0, max_val=10.0))
     report.add(check_numeric_range(gold_df, layer="gold", column="inde_t1", min_val=0.0, max_val=10.0))
     report.add(check_binary_target_integrity(gold_df, layer="gold", target_col=TARGET_COL))
+    report.add(check_zero_leakage_columns(RAW_INPUT_FEATURES, layer="gold_raw_inputs"))
     report.add(check_zero_leakage_columns(ALL_MODEL_FEATURES, layer="gold_features"))
     report.add(
         check_layer_consistency(

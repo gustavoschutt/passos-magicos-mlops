@@ -6,7 +6,8 @@ Execução local:
 Segurança & Uso Responsável:
 - Nenhum campo de PII (nome, RA, data de nascimento) é coletado ou logado.
 - Tokens/host do Databricks Model Serving são lidos exclusivamente de variáveis de ambiente.
-- Todas as saídas exibem faixa de prioridade, sinais observados e aviso explícito de uso responsável.
+- Todos os 19 campos do contrato bruto são explícitos na interface (zero vazamento de presets ocultos).
+- Todas as saídas exibem faixa de prioridade, atribuição local fiel ao modelo e aviso de uso responsável.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 import streamlit as st
@@ -26,6 +28,7 @@ from src.config import CHAMPION_ALIAS, PathConfig
 from src.monitoring import load_inference_logs
 from src.predict import (
     ALLOWED_INSTITUICOES,
+    ALLOWED_PEDRAS,
     DatabricksServingClient,
     PassosMagicosPredictor,
     RESPONSIBLE_USE_DISCLAIMER,
@@ -41,7 +44,7 @@ st.set_page_config(
 st.title("Passos Mágicos — Apoio à Triagem Psicopedagógica (Ciclo t → t+1)")
 st.caption(
     "Consumo do modelo versionado @champion (MLflow / Unity Catalog) com validação Pydantic, "
-    "logs sem PII e monitoramento de drift (PSI/KS)."
+    "feature engineering embutido, logs sem PII e monitoramento de drift (PSI/KS/TVD)."
 )
 st.info(RESPONSIBLE_USE_DISCLAIMER)
 
@@ -111,6 +114,27 @@ tab_triage, tab_validation, tab_monitoring = st.tabs(
     ]
 )
 
+
+def _optional_slider(
+    label: str,
+    default_val: Optional[float],
+    fallback_val: float,
+    key_prefix: str,
+) -> Optional[float]:
+    """Render an optional [0, 10] numeric widget preserving 0.0 and None faithfully."""
+    has_val = st.checkbox(
+        f"Informar {label}",
+        value=(default_val is not None),
+        key=f"{key_prefix}_enabled",
+    )
+    if not has_val:
+        return None
+    init = float(default_val) if default_val is not None else float(fallback_val)
+    return float(
+        st.slider(label, 0.0, 10.0, init, 0.1, key=f"{key_prefix}_val")
+    )
+
+
 with tab_triage:
     st.subheader("Simulação com Perfil Sintético ou Indicadores do Ciclo t")
     preset_choice = st.selectbox(
@@ -130,26 +154,32 @@ with tab_triage:
 
     col1, col2, col3 = st.columns(3)
     with col1:
-        inde_t = st.slider("INDE (t)", 0.0, 10.0, float(base["inde_t"]), 0.05)
-        ida_t = st.slider("IDA — Desempenho Acadêmico", 0.0, 10.0, float(base["ida_t"]), 0.1)
-        ieg_t = st.slider("IEG — Engajamento", 0.0, 10.0, float(base["ieg_t"]), 0.1)
-        ian_t = st.selectbox("IAN — Adequação de Nível", [2.5, 5.0, 10.0], index=[2.5, 5.0, 10.0].index(float(base["ian_t"])))
-        iaa_t = st.slider("IAA — Autoavaliação", 0.0, 10.0, float(base["iaa_t"]), 0.1)
+        inde_t = st.slider("INDE (t)", 0.0, 10.0, float(base["inde_t"]), 0.05, key=f"{preset_key}_inde")
+        ida_t = st.slider("IDA — Desempenho Acadêmico", 0.0, 10.0, float(base["ida_t"]), 0.1, key=f"{preset_key}_ida")
+        ieg_t = st.slider("IEG — Engajamento", 0.0, 10.0, float(base["ieg_t"]), 0.1, key=f"{preset_key}_ieg")
+        ian_opts = [2.5, 5.0, 10.0]
+        ian_t = st.selectbox("IAN — Adequação de Nível", ian_opts, index=ian_opts.index(float(base["ian_t"])), key=f"{preset_key}_ian")
+        iaa_t = st.slider("IAA — Autoavaliação", 0.0, 10.0, float(base["iaa_t"]), 0.1, key=f"{preset_key}_iaa")
+        ips_t = st.slider("IPS — Psicossocial", 0.0, 10.0, float(base["ips_t"]), 0.1, key=f"{preset_key}_ips")
     with col2:
-        ips_t = st.slider("IPS — Psicossocial", 0.0, 10.0, float(base["ips_t"]), 0.1)
-        ipp_t = st.slider("IPP — Psicopedagógico / ITP", 0.0, 10.0, float(base["ipp_t"] or 7.0), 0.1)
-        ipv_t = st.slider("IPV — Ponto de Virada / OE", 0.0, 10.0, float(base["ipv_t"]), 0.1)
-        mat_t = st.slider("Nota Matemática", 0.0, 10.0, float(base["mat_t"] or 6.0), 0.1)
-        por_t = st.slider("Nota Português", 0.0, 10.0, float(base["por_t"] or 6.0), 0.1)
+        ipv_t = st.slider("IPV — Ponto de Virada / OE", 0.0, 10.0, float(base["ipv_t"]), 0.1, key=f"{preset_key}_ipv")
+        ipp_t = _optional_slider("IPP — Psicopedagógico / ITP", base["ipp_t"], 7.0, f"{preset_key}_ipp")
+        mat_t = _optional_slider("Nota Matemática", base["mat_t"], 6.0, f"{preset_key}_mat")
+        por_t = _optional_slider("Nota Português", base["por_t"], 6.0, f"{preset_key}_por")
+        ing_t = _optional_slider("Nota Inglês", base["ing_t"], 6.0, f"{preset_key}_ing")
     with col3:
-        fase_ord_t = st.slider("Fase Harmonizada (0=Alfa .. 11=Casa Mágica)", 0.0, 11.0, float(base["fase_ord_t"]), 0.5)
-        defasagem_t = st.slider("Defasagem (Efetiva - Ideal)", -5.0, 3.0, float(base["defasagem_t"]), 1.0)
-        idade_t = st.number_input("Idade (anos)", min_value=6.0, max_value=28.0, value=float(base["idade_t"]), step=1.0)
-        tempo_passos_t = st.number_input("Tempo na Passos Mágicos (anos)", min_value=0.0, max_value=12.0, value=float(base["tempo_passos_t"]), step=1.0)
-        genero_t = st.selectbox("Gênero", ["Feminino", "Masculino"], index=0 if base["genero_t"] == "Feminino" else 1)
+        fase_ord_t = st.slider("Fase Harmonizada (0=Alfa .. 13=Formados)", 0.0, 13.0, float(base["fase_ord_t"]), 0.5, key=f"{preset_key}_fase")
+        defasagem_t = st.slider("Defasagem (Efetiva - Ideal)", -8.0, 5.0, float(base["defasagem_t"]), 1.0, key=f"{preset_key}_defas")
+        idade_t = st.number_input("Idade (anos)", min_value=5.0, max_value=35.0, value=float(base["idade_t"]), step=1.0, key=f"{preset_key}_idade")
+        tempo_passos_t = st.number_input("Tempo na Passos Mágicos (anos)", min_value=0.0, max_value=15.0, value=float(base["tempo_passos_t"]), step=1.0, key=f"{preset_key}_tempo")
+        num_av_t = st.number_input("Nº de avaliações registradas", min_value=0.0, max_value=10.0, value=float(base["num_av_t"] if base["num_av_t"] is not None else 3.0), step=1.0, key=f"{preset_key}_numav")
+        genero_t = st.selectbox("Gênero", ["Feminino", "Masculino"], index=0 if base["genero_t"] == "Feminino" else 1, key=f"{preset_key}_gen")
         inst_opts = list(ALLOWED_INSTITUICOES)
-        tipo_instituicao_t = st.selectbox("Instituição de Ensino", inst_opts, index=inst_opts.index(base["tipo_instituicao_t"]))
-        eh_casa_magica_t = 1 if fase_ord_t == 11.0 else 0
+        tipo_instituicao_t = st.selectbox("Instituição de Ensino", inst_opts, index=inst_opts.index(base["tipo_instituicao_t"]), key=f"{preset_key}_inst")
+        pedra_opts = ["Sem histórico (ingressante)"] + list(ALLOWED_PEDRAS)
+        default_pedra = base.get("pedra_anterior_t") or "Sem histórico (ingressante)"
+        pedra_choice = st.selectbox("Pedra no ciclo anterior (t-1)", pedra_opts, index=pedra_opts.index(default_pedra), key=f"{preset_key}_pedra")
+        pedra_anterior_t = None if pedra_choice == "Sem histórico (ingressante)" else pedra_choice
 
     payload = {
         "inde_t": inde_t,
@@ -164,13 +194,13 @@ with tab_triage:
         "idade_t": idade_t,
         "tempo_passos_t": tempo_passos_t,
         "fase_ord_t": fase_ord_t,
-        "eh_casa_magica_t": eh_casa_magica_t,
         "mat_t": mat_t,
         "por_t": por_t,
-        "ing_t": base["ing_t"],
-        "num_av_t": base["num_av_t"],
+        "ing_t": ing_t,
+        "num_av_t": num_av_t,
         "genero_t": genero_t,
         "tipo_instituicao_t": tipo_instituicao_t,
+        "pedra_anterior_t": pedra_anterior_t,
     }
 
     if st.button("Gerar Sinal de Triagem Pedagógica", type="primary"):
@@ -186,7 +216,7 @@ with tab_triage:
             m4.metric("Latência", f"{res['latency_ms']:.1f} ms")
 
             st.markdown(f"**Orientação operacional sugerida:** {res['recommended_action']}")
-            st.markdown("**Principais sinais observados neste perfil (associação, não causalidade):**")
+            st.markdown("**Atribuição local do modelo neste perfil (Δ probabilidade vs. referência, não implica causalidade):**")
             st.dataframe(pd.DataFrame(res["top_contributing_signals"]), use_container_width=True)
             with st.expander("Resposta JSON completa (rastreabilidade)"):
                 st.json(res)
@@ -208,10 +238,10 @@ with tab_validation:
         st.json(out)
 
 with tab_monitoring:
-    st.subheader("Telemetria de Inferência (Zero PII) e Data Drift (PSI / Teste KS)")
+    st.subheader("Telemetria de Inferência (Zero PII) e Data Drift (PSI / Teste KS / TVD)")
     logs_df = load_inference_logs(path_config=paths, limit=50)
     if len(logs_df) > 0:
-        st.markdown(f"**Últimas {len(logs_df)} chamadas registradas (sem PII):**")
+        st.markdown(f"**Últimas {len(logs_df)} chamadas registradas (sem PII — 12/12 features monitoradas):**")
         st.dataframe(logs_df.tail(15), use_container_width=True)
     else:
         st.caption("Nenhum log de inferência registrado ainda nesta sessão.")
@@ -228,5 +258,8 @@ with tab_monitoring:
             st.image(str(drift_img), use_container_width=True)
         with st.expander("Tabela detalhada PSI / KS — Lote Drift Severo Simulado"):
             st.dataframe(pd.DataFrame(drift_data["simulated_drifted_batch"]["features"]), use_container_width=True)
+        if drift_data["real_oot_batch"].get("categorical_features"):
+            with st.expander("Drift Categórico (PSI / TVD) — Lote OOT Real 2024→2025"):
+                st.dataframe(pd.DataFrame(drift_data["real_oot_batch"]["categorical_features"]), use_container_width=True)
     else:
         st.caption("Execute o Notebook 03 para gerar o relatório e o gráfico de simulação de drift.")

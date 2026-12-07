@@ -1,12 +1,20 @@
 {
   "source_filename": "BASE DE DADOS PEDE - DATATHON.xlsx",
   "source_sha256": "5012427bd235b7edf28746d771344c60481547c515b693e3771091b05b69fcd4",
-  "ingested_at_utc": "2026-12-03T13:26:39.418446+00:00",
+  "ingested_at_utc": "2026-12-07T02:28:18.605112+00:00",
+  "reprocessable_from_bronze": true,
+  "pii_stripped_patterns": [
+    "nome",
+    "data de nasc",
+    "avaliador",
+    "RA (hashed only)"
+  ],
   "sheets": {
     "PEDE2022": {
       "rows": 860,
       "cols": 42,
       "unique_ra": 860,
+      "content_duplicate_rows_detected": 0,
       "atingiu_pv_non_null": 860,
       "atingiu_pv_null_pct": 0.0,
       "inde_incluir_tokens": 0
@@ -15,6 +23,7 @@
       "rows": 1014,
       "cols": 48,
       "unique_ra": 1014,
+      "content_duplicate_rows_detected": 0,
       "atingiu_pv_non_null": 0,
       "atingiu_pv_null_pct": 100.0,
       "inde_incluir_tokens": 0
@@ -23,6 +32,7 @@
       "rows": 1156,
       "cols": 50,
       "unique_ra": 1156,
+      "content_duplicate_rows_detected": 0,
       "atingiu_pv_non_null": 0,
       "atingiu_pv_null_pct": 100.0,
       "inde_incluir_tokens": 38
@@ -31,6 +41,7 @@
       "rows": 1062,
       "cols": 51,
       "unique_ra": 1062,
+      "content_duplicate_rows_detected": 1,
       "atingiu_pv_non_null": 0,
       "atingiu_pv_null_pct": 100.0,
       "inde_incluir_tokens": 0

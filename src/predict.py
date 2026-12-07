@@ -4,11 +4,12 @@ Capabilities:
 - Strict Pydantic v2 input contract (rejects missing fields, out-of-range values, wrong types,
   impossible combinations, and extra PII fields like 'nome' or 'ra').
 - Gate-enforced registration to Unity Catalog (`workspace.passos_magicos.passos_magicos_risco_t1@champion`)
-  or local MLflow Model Registry (`passos_magicos_risco_t1@champion`).
-- Dual serving support:
-  1. Databricks Model Serving REST endpoint (reads DATABRICKS_HOST / DATABRICKS_TOKEN from env only).
-  2. Versioned `mlflow.pyfunc` inference (`models:/<name>@champion`) with identical feature engineering.
-- Interpretable, responsible-AI outputs + automatic zero-PII telemetry logging.
+  or local MLflow Model Registry (`passos_magicos_risco_t1@champion`) with governance descriptions.
+- Zero training-serving skew: registered PyFunc model accepts the exact 19 raw input columns
+  (`RAW_INPUT_FEATURES`) and executes validation + `FeatureEngineeringTransformer` internally.
+- Model-faithful local explainability via single-feature counterfactual perturbation (`delta_prob`)
+  against Dev reference medians/modes (100% consistent with actual `predict_proba` behavior).
+- Complete zero-PII telemetry logging across all 12 monitored drift features + 4 categoricals.
 """
 
 from __future__ import annotations
@@ -20,8 +21,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Callable, Dict, List, Optional
 
 import joblib
 import mlflow
@@ -30,18 +30,26 @@ import numpy as np
 import pandas as pd
 from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import ValidationError
 
 from src.config import (
-    ALL_MODEL_FEATURES,
     CHAMPION_ALIAS,
     LOCAL_MODEL_NAME,
     PathConfig,
+    RAW_INPUT_FEATURES,
     UC_MODEL_NAME,
     is_databricks,
 )
 from src.features import add_engineered_features
 from src.monitoring import InferenceLogRecord, persist_inference_logs
+from src.serving_model import (
+    ALLOWED_GENEROS,
+    ALLOWED_INSTITUICOES,
+    ALLOWED_PEDRAS,
+    StudentCycleInput,
+    coerce_raw_input_dataframe,
+    format_validation_errors,
+)
 from src.train import configure_mlflow
 
 RESPONSIBLE_USE_DISCLAIMER = (
@@ -51,74 +59,27 @@ RESPONSIBLE_USE_DISCLAIMER = (
     "toda ação deve ser avaliada pela equipe psicopedagógica da Associação Passos Mágicos."
 )
 
-ALLOWED_GENEROS = ("Feminino", "Masculino")
-ALLOWED_INSTITUICOES = (
-    "Publica",
-    "Privada_Bolsa_Parceria",
-    "Privada_Outros",
-    "Concluiu_EM_Univ",
-    "Outros",
-    "Nao_Informado",
-)
-
-
-class StudentCycleInput(BaseModel):
-    """Strict input schema for end-of-cycle (t) student risk triage.
-
-    Extra fields (including PII like 'nome', 'ra', 'data_de_nasc') are FORBIDDEN.
-    """
-
-    model_config = ConfigDict(extra="forbid", strict=False)
-
-    inde_t: float = Field(..., ge=0.0, le=10.0, description="INDE consolidado no ciclo t [0, 10]")
-    ian_t: float = Field(..., ge=0.0, le=10.0, description="Indicador de Adequação de Nível [0, 10]")
-    ida_t: float = Field(..., ge=0.0, le=10.0, description="Indicador de Desempenho Acadêmico [0, 10]")
-    ieg_t: float = Field(..., ge=0.0, le=10.0, description="Indicador de Engajamento [0, 10]")
-    iaa_t: float = Field(..., ge=0.0, le=10.0, description="Indicador de Autoavaliação [0, 10]")
-    ips_t: float = Field(..., ge=0.0, le=10.0, description="Indicador Psicossocial [0, 10]")
-    ipp_t: Optional[float] = Field(None, ge=0.0, le=10.0, description="Indicador Psicopedagógico / ITP [0, 10]")
-    ipv_t: float = Field(..., ge=0.0, le=10.0, description="Indicador de Ponto de Virada / OE [0, 10]")
-    defasagem_t: float = Field(..., ge=-8.0, le=5.0, description="Defasagem = Fase Efetiva - Fase Ideal")
-    idade_t: float = Field(..., ge=5.0, le=35.0, description="Idade do estudante em anos [5, 35]")
-    tempo_passos_t: float = Field(..., ge=0.0, le=15.0, description="Anos de permanência na ONG [0, 15]")
-    fase_ord_t: float = Field(..., ge=0.0, le=13.0, description="Fase harmonizada na escala 2025 (0=Alfa .. 11=Casa Mágica)")
-    eh_casa_magica_t: Literal[0, 1] = Field(0, description="1 se Fase 11 (Casa Mágica), 0 caso contrário")
-    mat_t: Optional[float] = Field(None, ge=0.0, le=10.0, description="Nota de Matemática [0, 10]")
-    por_t: Optional[float] = Field(None, ge=0.0, le=10.0, description="Nota de Português [0, 10]")
-    ing_t: Optional[float] = Field(None, ge=0.0, le=10.0, description="Nota de Inglês [0, 10] (opcional)")
-    num_av_t: Optional[float] = Field(3.0, ge=0.0, le=10.0, description="Número de avaliações registradas")
-    genero_t: Literal["Feminino", "Masculino"] = Field(..., description="Gênero normalizado")
-    tipo_instituicao_t: Literal[
-        "Publica",
-        "Privada_Bolsa_Parceria",
-        "Privada_Outros",
-        "Concluiu_EM_Univ",
-        "Outros",
-        "Nao_Informado",
-    ] = Field(..., description="Categoria da instituição de ensino")
-
-    @field_validator(
-        "inde_t", "ian_t", "ida_t", "ieg_t", "iaa_t", "ips_t", "ipp_t", "ipv_t",
-        "defasagem_t", "idade_t", "tempo_passos_t", "fase_ord_t",
-        "mat_t", "por_t", "ing_t", "num_av_t",
-        mode="before",
-    )
-    @classmethod
-    def reject_booleans_and_non_finite(cls, v: Any) -> Any:
-        if isinstance(v, bool):
-            raise ValueError("Valores booleanos não são aceitos em campos numéricos.")
-        if isinstance(v, float) and (np.isnan(v) or np.isinf(v)):
-            raise ValueError("Valores NaN ou infinitos não são aceitos.")
-        return v
-
-    @model_validator(mode="after")
-    def validate_logical_consistency(self) -> "StudentCycleInput":
-        if self.tempo_passos_t > (self.idade_t - 3.0):
-            raise ValueError(
-                f"Inconsistência temporal: tempo_passos_t ({self.tempo_passos_t}) "
-                f"não pode exceder idade_t - 3 ({self.idade_t - 3.0})."
-            )
-        return self
+FEATURE_DISPLAY_LABELS: Dict[str, str] = {
+    "inde_t": "INDE atual",
+    "ian_t": "Adequação de Nível (IAN)",
+    "ida_t": "Desempenho Acadêmico (IDA)",
+    "ieg_t": "Engajamento (IEG)",
+    "iaa_t": "Autoavaliação (IAA)",
+    "ips_t": "Indicador Psicossocial (IPS)",
+    "ipp_t": "Indicador Psicopedagógico (IPP/ITP)",
+    "ipv_t": "Ponto de Virada / OE (IPV)",
+    "defasagem_t": "Defasagem escolar",
+    "idade_t": "Idade do estudante",
+    "tempo_passos_t": "Tempo na Passos Mágicos",
+    "fase_ord_t": "Fase harmonizada",
+    "mat_t": "Nota Matemática",
+    "por_t": "Nota Português",
+    "ing_t": "Nota Inglês",
+    "num_av_t": "Nº de avaliações",
+    "genero_t": "Gênero",
+    "tipo_instituicao_t": "Instituição de ensino",
+    "pedra_anterior_t": "Pedra no ciclo anterior (t-1)",
+}
 
 
 def get_registered_model_name() -> str:
@@ -132,7 +93,8 @@ def register_champion_model(
 ) -> Dict[str, Any]:
     """Register validated model into Unity Catalog (Databricks) or local MLflow Registry.
 
-    Strictly enforces Quality Gate approval before registration/promotion.
+    Strictly enforces Quality Gate approval before registration/promotion and attaches
+    governance descriptions and tags.
     """
     paths = path_config or PathConfig()
     paths.ensure_dirs()
@@ -181,6 +143,37 @@ def register_champion_model(
         key="champion_algorithm",
         value=str(training_summary["champion_model_name"]),
     )
+    client.set_model_version_tag(
+        name=model_name,
+        version=version_str,
+        key="embedded_feature_engineering",
+        value="true",
+    )
+
+    # Governance descriptions (BAIXO-02)
+    try:
+        client.update_registered_model(
+            name=model_name,
+            description=(
+                "Modelo preditivo longitudinal (ciclo t -> t+1) de apoio à triagem psicopedagógica "
+                "da Associação Passos Mágicos (Datathon Fase 5 FIAP). Contrato bruto de 19 colunas "
+                "com validação Pydantic e feature engineering embutidos (zero PII, zero skew)."
+            ),
+        )
+        oot = training_summary.get("oot_test_metrics_2024_2025") or {}
+        client.update_model_version(
+            name=model_name,
+            version=version_str,
+            description=(
+                f"Versão v{version_str} ({training_summary['champion_model_name']}, "
+                f"threshold={training_summary['frozen_threshold']}, "
+                f"gate={gate.get('gate_version')}). "
+                f"OOT 2024->2025: PR-AUC={oot.get('oot_pr_auc', 0.0):.4f}, "
+                f"ROC-AUC={oot.get('oot_roc_auc', 0.0):.4f}, Recall={oot.get('oot_recall', 0.0):.4f}."
+            ),
+        )
+    except Exception:
+        pass
 
     # Retrieve model signature from logged MLmodel metadata
     loaded_info = mlflow.models.get_model_info(f"models:/{model_name}@{alias}")
@@ -217,6 +210,8 @@ def register_champion_model(
         "frozen_threshold": training_summary["frozen_threshold"],
         "quality_gate_version": gate.get("gate_version"),
         "quality_gate_approved": True,
+        "embedded_feature_engineering": True,
+        "embedded_pydantic_validation": True,
         "input_schema_columns": len(input_schema),
         "input_schema": input_schema,
         "output_schema": output_schema,
@@ -275,46 +270,129 @@ def classify_priority_tier(
 
 
 def explain_individual_signals(
-    engineered_row: pd.Series,
+    raw_row_df: pd.DataFrame,
     ref_stats: Dict[str, Any],
+    predict_proba_fn: Optional[Callable[[pd.DataFrame], np.ndarray]] = None,
+    base_probability: Optional[float] = None,
+    top_k: int = 6,
 ) -> List[Dict[str, Any]]:
-    """Highlight top student indicators deviating from reference medians (observable signals, NOT causality)."""
+    """Model-faithful local feature attribution via single-feature reference counterfactuals.
+
+    For each observed raw input feature j, replaces ONLY feature j with the Dev reference
+    median (numeric) or mode (categorical) while keeping all other features fixed, and
+    evaluates the actual model pipeline:
+        delta_probability = P(x) - P(x_{j <- ref_j})
+    Positive delta means the student's observed value pushes the model's estimated risk UP
+    ('aumenta_risco'); negative delta pushes risk DOWN ('reduz_risco').
+    """
     num_stats = ref_stats.get("numeric_features", {})
-    key_indicators = [
-        ("inde_t", "INDE atual", True),
-        ("ida_t", "Desempenho Acadêmico (IDA)", True),
-        ("ieg_t", "Engajamento (IEG)", True),
-        ("ipv_t", "Ponto de Virada / OE (IPV)", True),
-        ("ips_t", "Indicador Psicossocial (IPS)", True),
-        ("defasagem_t", "Defasagem escolar", True),
-        ("gap_auto_desempenho_t", "Desalinhamento Autoavaliação vs. IDA", False),
-    ]
-    signals = []
-    for col, label, higher_is_better in key_indicators:
-        val = engineered_row.get(col)
-        st = num_stats.get(col)
-        if pd.isna(val) or not st or st.get("std", 0) == 0:
+    cat_stats = ref_stats.get("categorical_features", {})
+
+    if isinstance(raw_row_df, pd.Series):
+        raw_df = pd.DataFrame([raw_row_df.to_dict()])
+    else:
+        raw_df = raw_row_df.reset_index(drop=True).iloc[[0]].copy()
+
+    if predict_proba_fn is None:
+        # Lightweight deterministic fallback when called in isolation without a model
+        signals: List[Dict[str, Any]] = []
+        row = raw_df.iloc[0]
+        for col in ("inde_t", "ida_t", "ieg_t", "ipv_t", "ips_t", "defasagem_t"):
+            val = row.get(col)
+            st = num_stats.get(col)
+            if pd.isna(val) or not st:
+                continue
+            med = float(st["median"])
+            diff = float(val) - med
+            direction = (
+                "aumenta_risco"
+                if diff < -0.25
+                else ("reduz_risco" if diff > 0.25 else "efeito_neutro")
+            )
+            signals.append(
+                {
+                    "indicator": col,
+                    "label": FEATURE_DISPLAY_LABELS.get(col, col),
+                    "student_value": round(float(val), 2),
+                    "reference_baseline": round(med, 2),
+                    "delta_probability": 0.0,
+                    "delta_pp": 0.0,
+                    "interpretation": direction,
+                }
+            )
+        return signals[:top_k]
+
+    p_base = (
+        float(base_probability)
+        if base_probability is not None
+        else float(predict_proba_fn(raw_df)[0])
+    )
+
+    candidate_cols: List[str] = []
+    baselines: List[Any] = []
+    student_vals: List[Any] = []
+    cf_rows: List[Dict[str, Any]] = []
+    base_dict = raw_df.iloc[0].to_dict()
+
+    for col in RAW_INPUT_FEATURES:
+        val = base_dict.get(col)
+        if val is None or (isinstance(val, (float, np.floating)) and np.isnan(val)):
             continue
-        z = (float(val) - float(st["mean"])) / float(st["std"])
-        # Risk direction: if higher_is_better, negative z signals higher vulnerability
-        risk_z = -z if higher_is_better else z
-        direction = (
-            "sinal_de_atencao"
-            if risk_z > 0.35
-            else ("sinal_favoravel" if risk_z < -0.35 else "proximo_da_media")
-        )
+        if col in num_stats:
+            ref_val: Any = float(num_stats[col]["median"])
+            if abs(float(val) - ref_val) < 1e-9:
+                continue
+            cf = dict(base_dict)
+            cf[col] = ref_val
+            # Keep logical consistency when perturbing idade_t / tempo_passos_t
+            if col == "idade_t" and float(cf["tempo_passos_t"]) > (ref_val - 3.0):
+                continue
+            if col == "tempo_passos_t" and ref_val > (float(cf["idade_t"]) - 3.0):
+                continue
+            candidate_cols.append(col)
+            baselines.append(round(ref_val, 2))
+            student_vals.append(round(float(val), 2))
+            cf_rows.append(cf)
+        elif col in cat_stats and cat_stats[col]:
+            mode_val = max(cat_stats[col].items(), key=lambda kv: kv[1])[0]
+            if mode_val == "MISSING" or str(val) == mode_val:
+                continue
+            cf = dict(base_dict)
+            cf[col] = mode_val
+            candidate_cols.append(col)
+            baselines.append(str(mode_val))
+            student_vals.append(str(val))
+            cf_rows.append(cf)
+
+    if not cf_rows:
+        return []
+
+    cf_df = coerce_raw_input_dataframe(pd.DataFrame(cf_rows))
+    cf_probs = predict_proba_fn(cf_df)
+
+    signals = []
+    for col, s_val, ref_b, cf_p in zip(candidate_cols, student_vals, baselines, cf_probs):
+        delta = float(p_base - float(cf_p))
+        if delta > 0.005:
+            interp = "aumenta_risco"
+        elif delta < -0.005:
+            interp = "reduz_risco"
+        else:
+            interp = "efeito_neutro"
         signals.append(
             {
                 "indicator": col,
-                "label": label,
-                "student_value": round(float(val), 2),
-                "reference_median": round(float(st["median"]), 2),
-                "relative_z_risk": round(float(risk_z), 2),
-                "interpretation": direction,
+                "label": FEATURE_DISPLAY_LABELS.get(col, col),
+                "student_value": s_val,
+                "reference_baseline": ref_b,
+                "delta_probability": round(delta, 4),
+                "delta_pp": round(delta * 100.0, 2),
+                "interpretation": interp,
             }
         )
-    signals.sort(key=lambda item: abs(item["relative_z_risk"]), reverse=True)
-    return signals[:5]
+
+    signals.sort(key=lambda item: abs(item["delta_probability"]), reverse=True)
+    return signals[:top_k]
 
 
 class DatabricksServingClient:
@@ -325,7 +403,7 @@ class DatabricksServingClient:
         endpoint_name: Optional[str] = None,
         host: Optional[str] = None,
         token: Optional[str] = None,
-        timeout_seconds: float = 15.0,
+        timeout_seconds: float = 30.0,
     ) -> None:
         self.endpoint_name = endpoint_name or os.environ.get(
             "DATABRICKS_SERVING_ENDPOINT", "passos-magicos-risco-t1"
@@ -344,11 +422,12 @@ class DatabricksServingClient:
                 "Endpoint REST Databricks não configurado (defina DATABRICKS_HOST, "
                 "DATABRICKS_TOKEN e DATABRICKS_SERVING_ENDPOINT via variáveis de ambiente)."
             )
+        raw_df = coerce_raw_input_dataframe(feature_df)
         url = f"{self.host}/serving-endpoints/{self.endpoint_name}/invocations"
         payload = {
             "dataframe_split": {
-                "columns": list(feature_df.columns),
-                "data": feature_df.replace({np.nan: None}).values.tolist(),
+                "columns": list(raw_df.columns),
+                "data": raw_df.replace({np.nan: None}).values.tolist(),
             }
         }
         req = urllib.request.Request(
@@ -440,27 +519,20 @@ class PassosMagicosPredictor:
                     raise reg_exc
 
     def prepare_features(self, validated_inputs: List[StudentCycleInput]) -> pd.DataFrame:
+        """Prepare clean 19-column raw DataFrame (feature engineering runs inside the model)."""
         raw_df = pd.DataFrame([item.model_dump() for item in validated_inputs])
-        # Ensure float64 for optional numeric columns that may arrive as None
-        for col in (
-            "inde_t", "ian_t", "ida_t", "ieg_t", "iaa_t", "ips_t", "ipp_t", "ipv_t",
-            "defasagem_t", "idade_t", "tempo_passos_t", "fase_ord_t",
-            "mat_t", "por_t", "ing_t", "num_av_t",
-        ):
-            raw_df[col] = pd.to_numeric(raw_df[col], errors="coerce").astype("float64")
-        eng_df = add_engineered_features(raw_df)
-        return eng_df[ALL_MODEL_FEATURES].copy()
+        return coerce_raw_input_dataframe(raw_df)
 
     def predict_proba_features(self, feature_df: pd.DataFrame) -> np.ndarray:
-        """Score an already-engineered feature DataFrame (used by drift monitoring too)."""
-        X = feature_df[ALL_MODEL_FEATURES].copy()
+        """Score a raw or Gold DataFrame through the skew-free served model."""
+        X_raw = coerce_raw_input_dataframe(feature_df)
         if self.use_databricks_rest and self.serving_client is not None:
-            return self.serving_client.predict_dataframe(X)
+            return self.serving_client.predict_dataframe(X_raw)
         if self.pyfunc_model is not None:
-            raw_preds = self.pyfunc_model.predict(X)
+            raw_preds = self.pyfunc_model.predict(X_raw)
             return _extract_positive_proba(raw_preds)
         if self.sklearn_fallback_model is not None:
-            raw_preds = self.sklearn_fallback_model.predict_proba(X)
+            raw_preds = self.sklearn_fallback_model.predict_proba(X_raw)
             return _extract_positive_proba(raw_preds)
         raise RuntimeError("Nenhum backend de inferência inicializado.")
 
@@ -469,7 +541,7 @@ class PassosMagicosPredictor:
         raw_payload: Dict[str, Any],
         log_telemetry: bool = True,
     ) -> Dict[str, Any]:
-        """Validate a single raw dict payload, score with @champion, log telemetry (zero PII)."""
+        """Validate a single raw dict payload, score with @champion, log complete zero-PII telemetry."""
         req_id = str(uuid.uuid4())
         t0 = time.perf_counter()
         ts_utc = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -478,13 +550,10 @@ class PassosMagicosPredictor:
             validated = StudentCycleInput.model_validate(raw_payload)
         except ValidationError as exc:
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            clean_errors = [
-                {
-                    "field": ".".join(str(loc) for loc in err["loc"]),
-                    "message": err["msg"],
-                    "error_type": err["type"],
-                }
-                for err in exc.errors()
+            clean_errors = format_validation_errors(exc)
+            err_labels = [
+                f"{e['field']} ({e['message'][:60]})" if e["field"] == "model_validator" else e["field"]
+                for e in clean_errors[:5]
             ]
             if log_telemetry:
                 persist_inference_logs(
@@ -499,7 +568,7 @@ class PassosMagicosPredictor:
                             status="validation_error",
                             latency_ms=latency_ms,
                             error_summary=f"{len(clean_errors)} validation error(s): "
-                            + ", ".join(e["field"] for e in clean_errors[:5]),
+                            + ", ".join(err_labels),
                         )
                     ],
                     path_config=self.paths,
@@ -512,8 +581,9 @@ class PassosMagicosPredictor:
                 "errors": clean_errors,
             }
 
-        feature_df = self.prepare_features([validated])
-        prob = float(self.predict_proba_features(feature_df)[0])
+        raw_df = self.prepare_features([validated])
+        eng_df = add_engineered_features(raw_df)
+        prob = float(self.predict_proba_features(raw_df)[0])
         flagged = bool(prob >= self.threshold)
         tier_info = classify_priority_tier(
             prob,
@@ -521,7 +591,12 @@ class PassosMagicosPredictor:
             high_risk_threshold=self.high_risk_threshold,
             watch_threshold=self.watch_threshold,
         )
-        signals = explain_individual_signals(feature_df.iloc[0], self.reference_stats)
+        signals = explain_individual_signals(
+            raw_row_df=raw_df,
+            ref_stats=self.reference_stats,
+            predict_proba_fn=self.predict_proba_features,
+            base_probability=prob,
+        )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         if log_telemetry:
@@ -542,9 +617,19 @@ class PassosMagicosPredictor:
                         inde_t=float(validated.inde_t),
                         ida_t=float(validated.ida_t),
                         ieg_t=float(validated.ieg_t),
+                        iaa_t=float(validated.iaa_t),
+                        ips_t=float(validated.ips_t),
+                        ipp_t=float(validated.ipp_t) if validated.ipp_t is not None else None,
                         ipv_t=float(validated.ipv_t),
-                        fase_grupo_t=str(feature_df["fase_grupo_t"].iloc[0]),
+                        ian_t=float(validated.ian_t),
+                        defasagem_t=float(validated.defasagem_t),
+                        idade_t=float(validated.idade_t),
+                        tempo_passos_t=float(validated.tempo_passos_t),
+                        fase_ord_t=float(validated.fase_ord_t),
+                        fase_grupo_t=str(eng_df["fase_grupo_t"].iloc[0]),
                         tipo_instituicao_t=str(validated.tipo_instituicao_t),
+                        genero_t=str(validated.genero_t),
+                        pedra_anterior_t=validated.pedra_anterior_t,
                     )
                 ],
                 path_config=self.paths,
@@ -585,13 +670,13 @@ def get_synthetic_demo_payloads() -> Dict[str, Dict[str, Any]]:
         "idade_t": 14.0,
         "tempo_passos_t": 1.0,
         "fase_ord_t": 5.0,
-        "eh_casa_magica_t": 0,
         "mat_t": 3.8,
         "por_t": 4.6,
         "ing_t": None,
         "num_av_t": 3.0,
         "genero_t": "Masculino",
         "tipo_instituicao_t": "Publica",
+        "pedra_anterior_t": "Ágata",
     }
     valid_watch = {
         "inde_t": 6.85,
@@ -606,13 +691,13 @@ def get_synthetic_demo_payloads() -> Dict[str, Dict[str, Any]]:
         "idade_t": 12.0,
         "tempo_passos_t": 2.0,
         "fase_ord_t": 4.0,
-        "eh_casa_magica_t": 0,
         "mat_t": 6.0,
         "por_t": 6.4,
         "ing_t": None,
         "num_av_t": 3.0,
         "genero_t": "Feminino",
         "tipo_instituicao_t": "Publica",
+        "pedra_anterior_t": "Ametista",
     }
     valid_stable = {
         "inde_t": 8.65,
@@ -627,13 +712,13 @@ def get_synthetic_demo_payloads() -> Dict[str, Dict[str, Any]]:
         "idade_t": 15.0,
         "tempo_passos_t": 4.0,
         "fase_ord_t": 8.0,
-        "eh_casa_magica_t": 0,
         "mat_t": 8.5,
         "por_t": 8.3,
         "ing_t": 8.4,
         "num_av_t": 4.0,
         "genero_t": "Feminino",
         "tipo_instituicao_t": "Privada_Bolsa_Parceria",
+        "pedra_anterior_t": "Topázio",
     }
     invalid_missing_field = {k: v for k, v in valid_watch.items() if k != "inde_t"}
     invalid_out_of_range = {**valid_watch, "inde_t": 14.5, "ida_t": -2.0}

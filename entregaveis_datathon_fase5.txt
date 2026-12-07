@@ -19,14 +19,18 @@ Link público do repositório:
 https://github.com/gustavoschutt/passos-magicos-mlops
 
 Evidências incluídas no repositório:
-- Código modular em src/ (config.py, data.py, features.py, quality.py, train.py,
-  predict.py, monitoring.py)
-- 3 notebooks executáveis de ponta a ponta com outputs visíveis em notebooks/
-- Interface de consumo leve em app/streamlit_app.py
-- 37 testes automatizados (pytest: 37/37 PASSED) em tests/ (com pytest.ini)
+- Código modular em src/ (config.py, data.py, features.py, governance.py,
+  quality.py, serving_model.py, train.py, predict.py, monitoring.py)
+- 3 notebooks executáveis de ponta a ponta (zero células de código contíguas)
+  em notebooks/ + exports HTML oficiais das 3 tasks Serverless em docs/evidencias/
+- Interface de consumo leve em app/streamlit_app.py (19 campos explícitos)
+- 45 testes automatizados (pytest: 45/45 PASSED, incluindo Streamlit AppTest,
+  PyFunc 19 cols, Gate fail-closed e paridade de telemetria) em tests/
+- Orquestração e reprodutibilidade: databricks.yml (DABs Lakeflow Job),
+  Dockerfile e .github/workflows/ci.yml (GitHub Actions CI)
 - Documentação completa em README.md e docs/ (architecture.md, model_card.md,
-  monitoring_plan.md)
-- Dependências fixadas em requirements.txt
+  monitoring_plan.md, relatorio_e_slides.md)
+- Dependências fixadas em requirements.txt (incluindo cloudpickle e psutil)
 
 --------------------------------------------------------------------------------
 02. PIPELINE DE DADOS E FEATURES (BRONZE -> SILVER -> GOLD)
@@ -34,140 +38,162 @@ Evidências incluídas no repositório:
 Notebook principal:
 notebooks/01_data_quality_and_features.ipynb
 
-Tabelas Delta (Databricks Unity Catalog — workspace.passos_magicos):
-- Bronze: workspace.passos_magicos.bronze_pede_raw (4.092 linhas | 12/12 checks)
-- Silver: workspace.passos_magicos.silver_pede_unified (4.091 linhas | 19/19 checks)
-- Gold  : workspace.passos_magicos.gold_student_transitions (2.001 transições | 9/9 checks)
+Lakeflow Job persistente implantado via DABs (databricks.yml):
+- Job ID : 1017086047001310 ("[prod] Passos Magicos MLOps Pipeline (01 -> 02 -> 03)")
+- Run ID : 714755576748005 (TERMINATED — SUCCESS em todas as 3 tasks)
+- URL Job Run (pai):
+  https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/1017086047001310/run/714755576748005
+- URL Task 01 (NB01 — SUCCESS):
+  https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/1017086047001310/run/994758543273344
+- Export HTML offline (acessível sem login no workspace):
+  docs/evidencias/databricks_run_01_data_quality_and_features.html
+
+Tabelas Delta (Databricks Unity Catalog — workspace.passos_magicos, com COMMENTs):
+- Bronze: workspace.passos_magicos.bronze_pede_raw (4.092 linhas | 16/16 checks | reprocessável sem PII bruto)
+- Silver: workspace.passos_magicos.silver_pede_unified (4.091 linhas | 25/25 checks | lida diretamente da Bronze)
+- Gold  : workspace.passos_magicos.gold_student_transitions (2.001 transições | 10/10 checks)
 
 Principais saneamentos e validações documentadas:
 - Auditoria factual: Atingiu PV é 100% nulo em 2023, 2024 e 2025.
-- Reconstrução determinística 1:1 de student_uid em 2025 (ADR-001: 753 alunos
-  vinculados de 2024->2025 após correção da renumeração de RA e remoção de 1
-  duplicidade exata RA-325/RA-536).
-- Correção de 399 datas 1900-01-XX em Idade (PEDE2023), conversão de 38 'INCLUIR'
-  (Fase 9 / 2024) para NaN, normalização de 148 arredondamentos > 10.0,
-  harmonização de fases 2025 e tratamento da Casa Mágica (Fase 11).
-- Total: 40/40 assertions de qualidade aprovadas (incluindo consistência cruzada
-  entre camadas e verificação de zero data leakage).
+- Bronze reprocessável: payload_json completo sem PII + hashes SHA-256 deterministas;
+  Silver lê diretamente da Bronze (reprocessed_from_bronze=True).
+- Reconstrução determinística 1:1 de student_uid em 2025 (ADR-001: 753/753 alunos
+  vinculados de 2024->2025 após deduplicação exata RA-325/RA-536).
+- Reconciliação causal cummin(ano_ingresso) corrigindo 314 registros afetados pelo
+  truncamento >= 2021 em 2024/2025 (0 regressões longitudinais de tempo_passos;
+  faixa 4_ou_mais_anos restaurada no OOT com n=123).
+- Extração homogênea de pedra_anterior_t (t-1) nos 4 anos, remoção de duplicatas
+  colineares (dist_quartzo_t, dist_ametista_t, media_notas_t) e da feature morta
+  eh_casa_magica_t, e alinhamento do alvo às fronteiras PEDE 2025 (<= 6.0 / <= 7.0).
+- Total: 51/51 assertions de qualidade aprovadas (zero data leakage + consistência cruzada).
 
-Link/print das tabelas na Databricks (Unity Catalog):
+Link do Unity Catalog (workspace.passos_magicos):
 https://dbc-909da1bb-20a4.cloud.databricks.com/explore/data/workspace/passos_magicos?o=7474648605539761
-Run Serverless de execução NB01 (SUCCESS):
-https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/515760492932104/run/303142883907934
 
 --------------------------------------------------------------------------------
 03. EXPERIMENTOS MLFLOW
 --------------------------------------------------------------------------------
 Notebook principal:
 notebooks/02_train_and_evaluate.ipynb
+- URL Task 02 (NB02 — SUCCESS):
+  https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/1017086047001310/run/706698995512223
+- Export HTML offline (com gráficos embutidos):
+  docs/evidencias/databricks_run_02_train_and_evaluate.html
 
 Experimento MLflow na Databricks:
 /Shared/passos-magicos-risco-acompanhamento-t1
-Workspace: https://dbc-909da1bb-20a4.cloud.databricks.com/
-
-Resumo dos 8 runs registrados (Dev/Val Grouped CV 5x por student_uid, n=1.248):
-- baseline_dummy           : PR-AUC=0.2308 | ROC-AUC=0.4982 | Brier=0.1779
-- baseline_heuristic_inde  : PR-AUC=0.3628 | ROC-AUC=0.6890 | Brier=0.1672
-- candidate_logreg_l2      : PR-AUC=0.4404 | ROC-AUC=0.7370 | Brier=0.1565
-- candidate_rf_calibrated  : PR-AUC=0.4208 | ROC-AUC=0.7398 | Brier=0.1567
-- candidate_et_calibrated  : PR-AUC=0.4071 | ROC-AUC=0.7339 | Brier=0.1583
-- candidate_gb_reg         : PR-AUC=0.4595 | ROC-AUC=0.7536 | Brier=0.1527
-- candidate_hgb_reg (VENC.): PR-AUC=0.4606 | ROC-AUC=0.7500 | Recall=0.7509 | Brier=0.1535
-- champion_candidate_hgb_reg (OOT 2024->2025 intocado, n=753, thr=0.24):
-  PR-AUC=0.5635 | ROC-AUC=0.7862 | Recall=0.7706 | Precision=0.5045 | F1=0.6098 | Brier=0.1718
-
-Link dos runs MLflow na Databricks (Experiment ID 3331542350448114):
+Link do Experimento (Experiment ID 3331542350448114):
 https://dbc-909da1bb-20a4.cloud.databricks.com/ml/experiments/3331542350448114?o=7474648605539761
-Champion Run ID na Databricks: fbfa5d0828cc429fa00f245739e8e11d
+Champion Run ID na Databricks (v2): 37ab747b5d774d8b92f88867b55dcdd6
+
+Resumo dos 8 runs (Dev/Val StratifiedGroupKFold 5x + Group Calibration + Nested OOF Threshold, n=1.248):
+- baseline_dummy           : PR-AUC=0.2308 | ROC-AUC=0.4982 | Brier=0.1779
+- baseline_heuristic_inde  : PR-AUC=0.3628 | ROC-AUC=0.6890 | Brier=0.1672 | Temp 23->24=0.3869
+- candidate_et_calibrated  : PR-AUC=0.4119 | ROC-AUC=0.7404 | Brier=0.1566 | Temp 23->24=0.4111
+- candidate_rf_calibrated  : PR-AUC=0.4289 | ROC-AUC=0.7454 | Brier=0.1554 | Temp 23->24=0.4046
+- candidate_logreg_l2      : PR-AUC=0.4457 | ROC-AUC=0.7423 | Brier=0.1553 | Temp 23->24=0.4053
+- candidate_hgb_reg        : PR-AUC=0.4648 | ROC-AUC=0.7555 | Brier=0.1528 | Temp 23->24=0.3996
+- candidate_gb_reg (VENC.) : PR-AUC=0.4661 | ROC-AUC=0.7573 | Recall(Nested)=0.7924 | Brier=0.1519 | Temp 23->24=0.4035 (1.84x lift)
+- champion_candidate_gb_reg (OOT 2024->2025 intocado, n=753, thr=0.21):
+  PR-AUC=0.5679 | ROC-AUC=0.7911 | Recall=0.7818 | Precision=0.4986 | F1=0.6088 | Brier=0.1734
+  (Sensibilidade sem Casa Mágica t+1, n=723: PR-AUC=0.5712 | ROC-AUC=0.7853 | Recall=0.7854)
 
 --------------------------------------------------------------------------------
 04. MODELO REGISTRADO (UNITY CATALOG)
 --------------------------------------------------------------------------------
 Registry URI: databricks-uc
 Modelo: workspace.passos_magicos.passos_magicos_risco_t1
-Versão / Alias: v1 (@champion)
-Assinatura verificada: 34 colunas de entrada (double/string; 6 opcionais
-anuláveis: ipp_t, mat_t, por_t, ing_t, num_av_t, media_notas_t) -> tensor
-float64 [-1, 2] (probabilidades calibradas via pyfunc_predict_fn).
+Versão / Alias: v2 (@champion) — status READY + COMMENTs de governança aplicados
+Assinatura verificada (Zero Skew): 19 colunas brutas de entrada (16 double + 3 string;
+6 opcionais anuláveis: ipp_t, mat_t, por_t, ing_t, num_av_t, pedra_anterior_t) ->
+tensor float64 [-1, 2], com StudentCycleInput (Pydantic v2) e FeatureEngineeringTransformer
+embutidos dentro de PassosMagicosServingModel (mlflow.pyfunc.PythonModel).
 
-Link do modelo no Unity Catalog (status: READY, v1 @champion):
+Link do modelo no Unity Catalog (v2 @champion):
 https://dbc-909da1bb-20a4.cloud.databricks.com/explore/data/models/workspace/passos_magicos/passos_magicos_risco_t1?o=7474648605539761
-Run Serverless de execução NB03 (SUCCESS):
-https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/211076305291762/run/358727741602347
+URL Task 03 (NB03 — SUCCESS):
+https://dbc-909da1bb-20a4.cloud.databricks.com/?o=7474648605539761#job/1017086047001310/run/845673737573647
+Export HTML offline:
+docs/evidencias/databricks_run_03_register_and_inference.html
 
 --------------------------------------------------------------------------------
-05. QUALITY GATE DOCUMENTADO
+05. QUALITY GATE DOCUMENTADO (A PRIORI + FAIL-CLOSED)
 --------------------------------------------------------------------------------
-Implementação em código: src/quality.py (evaluate_model_quality_gate) e
-src/config.py (GATE_V1_LEGACY_CONFIG e GATE_V2_ADR002_CONFIG).
+Implementação: src/quality.py (evaluate_model_quality_gate), src/config.py e
+src/train.py (execução fail-closed: se reprovado, OOT não é avaliado e
+champion_model.joblib não é sobrescrito).
 
-Evidência de bloqueio real + aprovação auditada (ADR-002):
-- Gate v1 (PR-AUC >= 0.50 absoluto): BLOQUEOU a promoção (0.4606 < 0.50 -> PermissionError).
-- Gate v2 (ADR-002 — invariante à prevalência): PR-AUC >= 1.90x prevalência
-  (observado 1.99x) E ganho >= +0.05 sobre baseline_heuristic_inde (observado
-  +0.0978) + ROC-AUC >= 0.72 (0.7500) + Recall >= 0.65 (0.7509) + Brier <= 0.22
-  (0.1535) + 0 falhas DQ (9/9 Gold) -> APROVADO e promovido para @champion.
+Evidência de bloqueio real + aprovação auditada (ADR-002 formulado em Dev):
+- Gate v1 (PR-AUC >= 0.50 absoluto): BLOQUEOU a promoção (0.4661 < 0.50 -> PermissionError).
+- Gate v2 (ADR-002 — invariante à prevalência de Dev): PR-AUC >= 1.90x prevalência
+  (observado 2.01x) E ganho >= +0.05 sobre baseline_heuristic_inde (observado +0.1033)
+  + ROC-AUC >= 0.72 (0.7573) + Recall Nested OOF >= 0.65 (0.7924) + Brier <= 0.22 (0.1519)
+  + 0 falhas DQ (10/10 Gold) -> APROVADO e promovido para v2 @champion.
 
 Documentação detalhada: docs/architecture.md (ADR-002) e docs/model_card.md.
 
 --------------------------------------------------------------------------------
-06. DEPLOY E INFERÊNCIA
+06. DEPLOY E INFERÊNCIA (ZERO SKEW — REST LIVE + PYFUNC)
 --------------------------------------------------------------------------------
 Notebook de demonstração: notebooks/03_register_and_inference.ipynb
-Mecanismo de inferência (executado e validado ao vivo na Databricks Free Edition):
-- (X) Endpoint REST Databricks Model Serving ativo e validado via HTTP 200:
+Mecanismos validados ao vivo na Databricks Free Edition:
+- (X) Endpoint REST Databricks Model Serving ativo (config_version=2, READY, NOT_UPDATING):
       https://dbc-909da1bb-20a4.cloud.databricks.com/ml/endpoints/passos-magicos-risco-t1?o=7474648605539761
-      Endpoint: passos-magicos-risco-t1 (workspace.passos_magicos.passos_magicos_risco_t1 v1, scale-to-zero)
-      Evidência HTTP 200 (zero tokens, zero PII): artifacts/serving_endpoint_evidence.json
-      Respostas ao vivo: valid_high_risk=0.5580 | valid_watch=0.3492 | valid_stable=0.0460
-- (X) Alternativa reprodutível oficial via mlflow.pyfunc (models:/workspace.passos_magicos.passos_magicos_risco_t1@champion)
-      + DatabricksServingClient (variáveis de ambiente) + Streamlit (app/streamlit_app.py).
-
-Evidência real de entrada válida e inválida (perfis 100% sintéticos, zero PII):
-- Válido Alto Risco (INDE=5.35): prob=0.5580 | Alta Prioridade | triagem=True (27.7 ms)
-- Válido Atenção    (INDE=6.85): prob=0.3492 | Acompanhamento Prioritário | triagem=True (25.3 ms)
-- Válido Estável    (INDE=8.65): prob=0.0460 | Monitoramento Regular | triagem=False (25.7 ms)
-- Inválidos (campo faltante, INDE=14.5, tipo incorreto, campo extra PII 'nome'):
-  100% bloqueados por Pydantic v2 (status=validation_error, ~0.1 ms).
+      Endpoint: passos-magicos-risco-t1 (workspace.passos_magicos.passos_magicos_risco_t1 v2, scale-to-zero)
+      Evidência HTTP 200 + rejeições REST (zero tokens, zero PII): artifacts/serving_endpoint_evidence.json
+      Respostas ao vivo (19 colunas brutas):
+        * valid_high_risk (INDE=5.35): prob=0.5557 | Alta Prioridade | triagem=True
+        * valid_watch     (INDE=6.85): prob=0.2764 | Acompanhamento Prioritário | triagem=True
+        * valid_stable    (INDE=8.65): prob=0.0489 | Monitoramento Regular | triagem=False
+      Rejeições validadas diretamente no servidor REST:
+        * invalid_out_of_range (INDE=14.5), invalid_impossible_tenure (idade=8, tempo=7)
+          e invalid_missing_field bloqueados diretamente no endpoint REST.
+- (X) Alternativa reprodutível oficial via mlflow.pyfunc (@champion) +
+      DatabricksServingClient (env vars) + Streamlit (app/streamlit_app.py) + Dockerfile.
 
 --------------------------------------------------------------------------------
 07. APLICAÇÃO OU CLIENTE DE CONSUMO
 --------------------------------------------------------------------------------
-- Interface leve interativa: app/streamlit_app.py (3 abas: Triagem Individual,
-  Validação de Contrato, Monitoramento de Logs & Drift)
-- Cliente Python reutilizável: src/predict.py (PassosMagicosPredictor e
-  DatabricksServingClient)
+- Interface leve interativa: app/streamlit_app.py (3 abas; 100% dos 19 campos explícitos,
+  limites alinhados ao Pydantic, atribuição local contrafactual delta_pp fiel ao modelo,
+  validada via Streamlit AppTest) + Dockerfile pronto para containerização.
+- Cliente Python reutilizável: src/predict.py (PassosMagicosPredictor e DatabricksServingClient).
 - Aviso obrigatório de uso responsável exibido em todas as saídas.
 
 --------------------------------------------------------------------------------
 08. MONITORAMENTO E GOVERNANÇA
 --------------------------------------------------------------------------------
-Documentação: docs/monitoring_plan.md e docs/model_card.md
+Documentação: docs/monitoring_plan.md, docs/model_card.md e docs/architecture.md (LGPD Volume raw_files)
 Implementação: src/monitoring.py
 - Logs estruturados sem PII: workspace.passos_magicos.monitoring_inference_logs
-  (Delta na Databricks / artifacts/inference_logs/inference_logs.jsonl local).
-- Detecção de Data Drift (PSI + Teste KS):
-  * Lote Saudável Simulado : STABLE (Score PSI=0.0322)
-  * Lote OOT Real 2024->25 : CRITICAL_DRIFT em iaa_t/ips_t/ipp_t/tempo_passos_t (Score PSI=0.1198)
-  * Lote Drift Simulado    : CRITICAL_DRIFT em 6 indicadores-chave (incl. +22,7 p.p. nulos em ipp_t | Score PSI=2.1284)
-- Playbook de retreinamento anual e rollback atômico via alias @champion.
+  (28 colunas — 100% das 12 features numéricas + 4 categóricas monitoradas; registros
+  reais tanto de mlflow_registry_pyfunc quanto de databricks_model_serving_rest).
+- Detecção de Data/Categorical/Score Drift (PSI + KS + TVD, Score PSI sobre Dev OOF,
+  features derivadas recalculadas após perturbações):
+  * Lote Saudável Simulado : STABLE (Score PSI=0.0175)
+  * Lote OOT Real 2024->25 : CRITICAL_DRIFT em iaa_t/ips_t/ipp_t + moderado categórico em
+                             pedra_anterior_t (Score PSI=0.0867 — ESTÁVEL!)
+  * Lote Drift Simulado    : CRITICAL_DRIFT em 6 indicadores-chave (Score PSI=2.9969)
+- Playbook de rollback completo em 2 etapas: reapontar alias @champion no UC +
+  atualizar endpoint REST (update-config) aguardando READY e NOT_UPDATING + smoke test.
 
 --------------------------------------------------------------------------------
-09. RELATÓRIO TÉCNICO E APRESENTAÇÃO
+09. RELATÓRIO TÉCNICO, APRESENTAÇÃO E EVIDÊNCIAS VISUAIS
 --------------------------------------------------------------------------------
 Arquivos versionados no repositório:
-- Relatório Técnico (PDF)  : docs/relatorio_tecnico_passos_magicos_mlops.pdf
-- Apresentação (12 Slides) : docs/apresentacao_passos_magicos_mlops.pptx
-Base estrutural em Markdown: docs/relatorio_e_slides.md
+- Relatório Técnico (PDF)           : docs/relatorio_tecnico_passos_magicos_mlops.pdf
+- Apresentação Executiva (12 Slides): docs/apresentacao_passos_magicos_mlops.pptx
+- Painel visual evidências Databricks: docs/evidencias/databricks_live_evidence_summary.png
+- Exports HTML das 3 tasks Databricks: docs/evidencias/databricks_run_01..03.html
+- Base editorial Markdown           : docs/relatorio_e_slides.md
 
 --------------------------------------------------------------------------------
-10. VÍDEO DEMONSTRATIVO (ATÉ 5 MINUTOS — DURAÇÃO VERIFICADA: 04:21 | FULL HD)
+10. VÍDEO DEMONSTRATIVO (ATÉ 5 MINUTOS)
 --------------------------------------------------------------------------------
-Link oficial do vídeo demonstrativo no YouTube (1920x1080 Full HD, 04:21):
-https://youtu.be/6G7qkLthO44
-
-Materiais de apoio versionados no repositório:
-- Narração completa em áudio MP3 (04:21):
-  https://github.com/gustavoschutt/passos-magicos-mlops/blob/main/docs/apresentacao_passos_magicos_mlops.mp3
-- Roteiro cronometrado: docs/roteiro_video_4min45s.md
+Roteiro cronometrado atualizado para gravação humana ao vivo na Databricks + Streamlit
+(alvo 04:45, <= 5 min, com integrante do grupo narrando e demonstrando as telas):
+- Roteiro atualizado: docs/roteiro_video_4min45s.md
+- Deck oficial sincronizado (12 slides em ordem 01->12): docs/apresentacao_passos_magicos_mlops.pptx
+- Link YouTube atual (substituir pelo link da gravação humana final antes da submissão no portal FIAP):
+  https://youtu.be/6G7qkLthO44
 ================================================================================

@@ -1,34 +1,60 @@
 {
-  "validated_at_utc": "2026-12-03T15:06:34.389201+00:00",
+  "tested_at_utc": "2026-12-07T02:38:46.841818+00:00",
   "endpoint_name": "passos-magicos-risco-t1",
-  "endpoint_url": "https://dbc-909da1bb-20a4.cloud.databricks.com/serving-endpoints/passos-magicos-risco-t1/invocations",
-  "served_model": "workspace.passos_magicos.passos_magicos_risco_t1",
-  "served_version": "1",
-  "http_status": 200,
-  "synthetic_cases_zero_pii": [
-    {
-      "case": "valid_high_risk",
-      "risk_probability": 0.558,
-      "raw_prediction": [
-        0.44203325872851196,
-        0.557966741271488
-      ]
+  "endpoint_url_ui": "https://dbc-909da1bb-20a4.cloud.databricks.com/ml/endpoints/passos-magicos-risco-t1?o=7474648605539761",
+  "served_model_name": "workspace.passos_magicos.passos_magicos_risco_t1",
+  "served_model_version": "2",
+  "served_model_alias": "champion",
+  "config_version": 2,
+  "state_ready": "READY",
+  "state_config_update": "NOT_UPDATING",
+  "scale_to_zero_enabled": true,
+  "workload_size": "Small",
+  "input_contract_columns": 19,
+  "embedded_feature_engineering": true,
+  "embedded_pydantic_validation": true,
+  "ai_gateway_inference_tables_enabled": false,
+  "ai_gateway_note": "Error: Inference table is not currently supported for this endpoint type in this workspace.",
+  "valid_smoke_tests_http_200": {
+    "valid_high_risk": {
+      "http_status": 200,
+      "probability_class_1": 0.5557,
+      "priority_tier": "Alta Prioridade",
+      "flagged_for_triage": true,
+      "cli_roundtrip_ms": 670.17
     },
-    {
-      "case": "valid_watch",
-      "risk_probability": 0.3492,
-      "raw_prediction": [
-        0.6507895176950464,
-        0.34921048230495355
-      ]
+    "valid_watch": {
+      "http_status": 200,
+      "probability_class_1": 0.2764,
+      "priority_tier": "Acompanhamento Prioritário",
+      "flagged_for_triage": true,
+      "cli_roundtrip_ms": 761.16
     },
-    {
-      "case": "valid_stable",
-      "risk_probability": 0.046,
-      "raw_prediction": [
-        0.9539670550778241,
-        0.04603294492217592
-      ]
+    "valid_stable": {
+      "http_status": 200,
+      "probability_class_1": 0.0489,
+      "priority_tier": "Monitoramento Regular",
+      "flagged_for_triage": false,
+      "cli_roundtrip_ms": 726.32
     }
-  ]
+  },
+  "invalid_payload_rejection_at_rest_endpoint": {
+    "invalid_out_of_range": {
+      "rejected": true,
+      "error_excerpt": "Error: Encountered an unexpected error while evaluating the model. Verify that the input is compatible with the model for inference. Error 'Row 0 rejected by StudentCycleInput contract: inde_t: Input should be less than or equal to 10; ida_"
+    },
+    "invalid_impossible_tenure": {
+      "rejected": true,
+      "error_excerpt": "Error: Encountered an unexpected error while evaluating the model. Verify that the input is compatible with the model for inference. Error 'Row 0 rejected by StudentCycleInput contract: model_validator: Value error, Inconsistência temporal:"
+    },
+    "invalid_missing_field": {
+      "rejected": true,
+      "error_excerpt": "Error: Failed to enforce schema of data '   ian_t  ida_t  ieg_t  ...  genero_t  tipo_instituicao_t  pedra_anterior_t\n0    5.0    6.2    8.0  ...  Feminino             Publica          Ametista\n\n[1 rows x 18 columns]' with schema '['inde_t':"
+    },
+    "invalid_pii_extra_field_mlflow_signature_behavior": {
+      "rejected_by_client_pydantic_contract": true,
+      "mlflow_serving_signature_strips_undeclared_columns": true,
+      "note": "No endpoint REST, o MLflow descarta automaticamente colunas fora da assinatura de 19 colunas (impedindo entrada de PII no modelo); na camada cliente/app (PassosMagicosPredictor), extra='forbid' rejeita ativamente com validation_error."
+    }
+  }
 }

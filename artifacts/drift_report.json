@@ -1,209 +1,293 @@
 {
+  "ref_scores_source": "reference_parquet_dev_oof",
+  "engineered_features_recomputed": true,
   "healthy_batch": {
     "batch_name": "lote_saudavel_simulado",
-    "evaluated_at_utc": "2026-12-03T13:34:34.923730+00:00",
+    "evaluated_at_utc": "2026-12-07T02:31:29.697090+00:00",
     "n_reference": 1248,
     "n_current": 300,
     "overall_status": "STABLE",
     "n_severe_features": 0,
     "n_moderate_features": 0,
+    "n_missing_monitored_features": 0,
+    "missing_monitored_features": [],
     "severe_features": [],
     "moderate_features": [],
     "score_drift": {
-      "score_psi": 0.0122,
+      "score_psi": 0.0175,
       "score_psi_status": "STABLE",
-      "score_ks_stat": 0.0371,
-      "score_ks_pvalue": 0.877711,
-      "ref_mean_score": 0.2331,
-      "cur_mean_score": 0.2372
+      "score_ks_stat": 0.0402,
+      "score_ks_pvalue": 0.811072,
+      "ref_mean_score": 0.227,
+      "cur_mean_score": 0.2375
     },
     "features": [
       {
         "feature": "inde_t",
-        "psi": 0.0354,
+        "psi": 0.0163,
         "psi_status": "STABLE",
-        "ks_stat": 0.0375,
-        "ks_pvalue": 0.870688,
+        "ks_stat": 0.0418,
+        "ks_pvalue": 0.773269,
         "ks_alert": false,
         "ref_mean": 7.3632,
-        "cur_mean": 7.3799,
+        "cur_mean": 7.3267,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ida_t",
-        "psi": 0.019,
+        "psi": 0.0317,
         "psi_status": "STABLE",
-        "ks_stat": 0.0638,
-        "ks_pvalue": 0.266143,
+        "ks_stat": 0.0447,
+        "ks_pvalue": 0.698145,
         "ks_alert": false,
         "ref_mean": 6.6744,
-        "cur_mean": 6.812,
+        "cur_mean": 6.6498,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ieg_t",
-        "psi": 0.047,
+        "psi": 0.0404,
         "psi_status": "STABLE",
-        "ks_stat": 0.0582,
-        "ks_pvalue": 0.369928,
+        "ks_stat": 0.0631,
+        "ks_pvalue": 0.276881,
         "ks_alert": false,
         "ref_mean": 8.6191,
-        "cur_mean": 8.5532,
+        "cur_mean": 8.6622,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "iaa_t",
-        "psi": 0.0172,
+        "psi": 0.0228,
         "psi_status": "STABLE",
-        "ks_stat": 0.0279,
-        "ks_pvalue": 0.988492,
+        "ks_stat": 0.0559,
+        "ks_pvalue": 0.419623,
         "ks_alert": false,
         "ref_mean": 7.671,
-        "cur_mean": 7.755,
+        "cur_mean": 7.4147,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ips_t",
-        "psi": 0.0095,
+        "psi": 0.0118,
         "psi_status": "STABLE",
-        "ks_stat": 0.0236,
-        "ks_pvalue": 0.998818,
+        "ks_stat": 0.0311,
+        "ks_pvalue": 0.967148,
         "ks_alert": false,
         "ref_mean": 5.9397,
-        "cur_mean": 5.9021,
+        "cur_mean": 5.8971,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ipp_t",
-        "psi": 0.0436,
+        "psi": 0.0768,
         "psi_status": "STABLE",
-        "ks_stat": 0.0581,
-        "ks_pvalue": 0.733012,
+        "ks_stat": 0.0612,
+        "ks_pvalue": 0.670372,
         "ks_alert": false,
         "ref_mean": 7.6126,
-        "cur_mean": 7.6952,
+        "cur_mean": 7.5271,
         "null_rate_ref": 0.4567,
-        "null_rate_cur": 0.4467,
-        "null_rate_shift": -0.0101
+        "null_rate_cur": 0.4433,
+        "null_rate_shift": -0.0134
       },
       {
         "feature": "ipv_t",
-        "psi": 0.0463,
+        "psi": 0.0167,
         "psi_status": "STABLE",
-        "ks_stat": 0.0456,
-        "ks_pvalue": 0.676378,
+        "ks_stat": 0.0668,
+        "ks_pvalue": 0.219278,
         "ks_alert": false,
         "ref_mean": 7.8,
-        "cur_mean": 7.773,
+        "cur_mean": 7.8614,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ian_t",
-        "psi": 0.0007,
+        "psi": 0.0129,
         "psi_status": "STABLE",
-        "ks_stat": 0.0047,
-        "ks_pvalue": 1.0,
+        "ks_stat": 0.0481,
+        "ks_pvalue": 0.610844,
         "ks_alert": false,
         "ref_mean": 6.875,
-        "cur_mean": 6.8583,
+        "cur_mean": 6.6583,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "defasagem_t",
-        "psi": 0.0009,
+        "psi": 0.0254,
         "psi_status": "STABLE",
-        "ks_stat": 0.0053,
-        "ks_pvalue": 1.0,
+        "ks_stat": 0.0481,
+        "ks_pvalue": 0.610844,
         "ks_alert": false,
         "ref_mean": -0.7676,
-        "cur_mean": -0.77,
+        "cur_mean": -0.8167,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "idade_t",
-        "psi": 0.0295,
+        "psi": 0.0081,
         "psi_status": "STABLE",
-        "ks_stat": 0.0329,
-        "ks_pvalue": 0.946674,
+        "ks_stat": 0.0161,
+        "ks_pvalue": 1.0,
         "ks_alert": false,
         "ref_mean": 11.5216,
-        "cur_mean": 11.4933,
+        "cur_mean": 11.4567,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "tempo_passos_t",
-        "psi": 0.0132,
+        "psi": 0.0188,
         "psi_status": "STABLE",
-        "ks_stat": 0.0421,
-        "ks_pvalue": 0.76612,
+        "ks_stat": 0.037,
+        "ks_pvalue": 0.880847,
         "ks_alert": false,
         "ref_mean": 1.5657,
-        "cur_mean": 1.7167,
+        "cur_mean": 1.48,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "fase_ord_t",
-        "psi": 0.0063,
+        "psi": 0.0214,
         "psi_status": "STABLE",
-        "ks_stat": 0.022,
-        "ks_pvalue": 0.999642,
+        "ks_stat": 0.0476,
+        "ks_pvalue": 0.62342,
         "ks_alert": false,
         "ref_mean": 2.6158,
-        "cur_mean": 2.6017,
+        "cur_mean": 2.51,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
+      }
+    ],
+    "categorical_features": [
+      {
+        "psi": 0.0097,
+        "psi_status": "STABLE",
+        "tvd": 0.0201,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Alfa_a_F4": 0.9247,
+          "F5_a_F7": 0.0601,
+          "F8_ou_Superior": 0.0152
+        },
+        "cur_distribution": {
+          "Alfa_a_F4": 0.94,
+          "F5_a_F7": 0.04,
+          "F8_ou_Superior": 0.02
+        },
+        "feature": "fase_grupo_t"
+      },
+      {
+        "psi": 0.0143,
+        "psi_status": "STABLE",
+        "tvd": 0.0292,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Publica": 0.8542,
+          "Privada_Bolsa_Parceria": 0.1274,
+          "Privada_Outros": 0.0176,
+          "Concluiu_EM_Univ": 0.0008
+        },
+        "cur_distribution": {
+          "Publica": 0.8833,
+          "Privada_Bolsa_Parceria": 0.1067,
+          "Privada_Outros": 0.01
+        },
+        "feature": "tipo_instituicao_t"
+      },
+      {
+        "psi": 0.0031,
+        "psi_status": "STABLE",
+        "tvd": 0.0277,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Feminino": 0.5256,
+          "Masculino": 0.4744
+        },
+        "cur_distribution": {
+          "Feminino": 0.5533,
+          "Masculino": 0.4467
+        },
+        "feature": "genero_t"
+      },
+      {
+        "psi": 0.0183,
+        "psi_status": "STABLE",
+        "tvd": 0.0471,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "MISSING": 0.403,
+          "Ametista": 0.2853,
+          "Ágata": 0.1362,
+          "Topázio": 0.1298,
+          "Quartzo": 0.0457
+        },
+        "cur_distribution": {
+          "MISSING": 0.39,
+          "Ametista": 0.2733,
+          "Ágata": 0.1833,
+          "Topázio": 0.1167,
+          "Quartzo": 0.0367
+        },
+        "feature": "pedra_anterior_t"
       }
     ]
   },
   "real_oot_batch": {
     "batch_name": "lote_real_oot_2024_2025",
-    "evaluated_at_utc": "2026-12-03T13:34:35.022197+00:00",
+    "evaluated_at_utc": "2026-12-07T02:31:29.752338+00:00",
     "n_reference": 1248,
     "n_current": 753,
     "overall_status": "CRITICAL_DRIFT",
-    "n_severe_features": 4,
-    "n_moderate_features": 5,
+    "n_severe_features": 3,
+    "n_moderate_features": 7,
+    "n_missing_monitored_features": 0,
+    "missing_monitored_features": [],
     "severe_features": [
       "iaa_t",
       "ips_t",
-      "ipp_t",
-      "tempo_passos_t"
+      "ipp_t"
     ],
     "moderate_features": [
       "inde_t",
       "ipv_t",
       "ian_t",
       "defasagem_t",
-      "fase_ord_t"
+      "tempo_passos_t",
+      "fase_ord_t",
+      "pedra_anterior_t"
     ],
     "score_drift": {
-      "score_psi": 0.1198,
-      "score_psi_status": "MODERATE_DRIFT",
-      "score_ks_stat": 0.114,
-      "score_ks_pvalue": 9e-06,
-      "ref_mean_score": 0.2331,
-      "cur_mean_score": 0.2188
+      "score_psi": 0.0867,
+      "score_psi_status": "STABLE",
+      "score_ks_stat": 0.0986,
+      "score_ks_pvalue": 0.000196,
+      "ref_mean_score": 0.227,
+      "cur_mean_score": 0.215
     },
     "features": [
       {
@@ -338,13 +422,13 @@
       },
       {
         "feature": "tempo_passos_t",
-        "psi": 2.4865,
-        "psi_status": "SEVERE_DRIFT",
-        "ks_stat": 0.1843,
-        "ks_pvalue": 0.0,
-        "ks_alert": true,
+        "psi": 0.1289,
+        "psi_status": "MODERATE_DRIFT",
+        "ks_stat": 0.0817,
+        "ks_pvalue": 0.003538,
+        "ks_alert": false,
         "ref_mean": 1.5657,
-        "cur_mean": 1.3639,
+        "cur_mean": 1.7596,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
@@ -362,16 +446,96 @@
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       }
+    ],
+    "categorical_features": [
+      {
+        "psi": 0.0331,
+        "psi_status": "STABLE",
+        "tvd": 0.0469,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Alfa_a_F4": 0.9247,
+          "F5_a_F7": 0.0601,
+          "F8_ou_Superior": 0.0152
+        },
+        "cur_distribution": {
+          "Alfa_a_F4": 0.8778,
+          "F5_a_F7": 0.0823,
+          "F8_ou_Superior": 0.0398
+        },
+        "feature": "fase_grupo_t"
+      },
+      {
+        "psi": 0.0028,
+        "psi_status": "STABLE",
+        "tvd": 0.0145,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Publica": 0.8542,
+          "Privada_Bolsa_Parceria": 0.1274,
+          "Privada_Outros": 0.0176,
+          "Concluiu_EM_Univ": 0.0008
+        },
+        "cur_distribution": {
+          "Publica": 0.8645,
+          "Privada_Bolsa_Parceria": 0.1129,
+          "Privada_Outros": 0.0212,
+          "Concluiu_EM_Univ": 0.0013
+        },
+        "feature": "tipo_instituicao_t"
+      },
+      {
+        "psi": 0.0011,
+        "psi_status": "STABLE",
+        "tvd": 0.0162,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Feminino": 0.5256,
+          "Masculino": 0.4744
+        },
+        "cur_distribution": {
+          "Feminino": 0.5418,
+          "Masculino": 0.4582
+        },
+        "feature": "genero_t"
+      },
+      {
+        "psi": 0.072,
+        "psi_status": "STABLE",
+        "tvd": 0.1029,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "MISSING": 0.403,
+          "Ametista": 0.2853,
+          "Ágata": 0.1362,
+          "Topázio": 0.1298,
+          "Quartzo": 0.0457
+        },
+        "cur_distribution": {
+          "MISSING": 0.3373,
+          "Ametista": 0.2988,
+          "Topázio": 0.2191,
+          "Ágata": 0.1182,
+          "Quartzo": 0.0266
+        },
+        "feature": "pedra_anterior_t"
+      }
     ]
   },
   "simulated_drifted_batch": {
     "batch_name": "lote_drift_severo_simulado",
-    "evaluated_at_utc": "2026-12-03T13:34:35.098905+00:00",
+    "evaluated_at_utc": "2026-12-07T02:31:29.783992+00:00",
     "n_reference": 1248,
     "n_current": 300,
     "overall_status": "CRITICAL_DRIFT",
     "n_severe_features": 6,
     "n_moderate_features": 0,
+    "n_missing_monitored_features": 0,
+    "missing_monitored_features": [],
     "severe_features": [
       "inde_t",
       "ida_t",
@@ -382,169 +546,247 @@
     ],
     "moderate_features": [],
     "score_drift": {
-      "score_psi": 2.0579,
+      "score_psi": 2.9969,
       "score_psi_status": "SEVERE_DRIFT",
-      "score_ks_stat": 0.3816,
+      "score_ks_stat": 0.4191,
       "score_ks_pvalue": 0.0,
-      "ref_mean_score": 0.2331,
-      "cur_mean_score": 0.3199
+      "ref_mean_score": 0.227,
+      "cur_mean_score": 0.3389
     },
     "features": [
       {
         "feature": "inde_t",
-        "psi": 4.2363,
+        "psi": 3.9489,
         "psi_status": "SEVERE_DRIFT",
-        "ks_stat": 0.6341,
+        "ks_stat": 0.5866,
         "ks_pvalue": 0.0,
         "ks_alert": true,
         "ref_mean": 7.3632,
-        "cur_mean": 5.8899,
+        "cur_mean": 5.9986,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ida_t",
-        "psi": 3.2859,
+        "psi": 2.2254,
         "psi_status": "SEVERE_DRIFT",
-        "ks_stat": 0.4596,
+        "ks_stat": 0.4294,
         "ks_pvalue": 0.0,
         "ks_alert": true,
         "ref_mean": 6.6744,
-        "cur_mean": 4.7174,
+        "cur_mean": 4.9419,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ieg_t",
-        "psi": 6.9447,
+        "psi": 6.8953,
         "psi_status": "SEVERE_DRIFT",
-        "ks_stat": 0.6261,
+        "ks_stat": 0.6239,
         "ks_pvalue": 0.0,
         "ks_alert": true,
         "ref_mean": 8.6191,
-        "cur_mean": 7.037,
+        "cur_mean": 6.9474,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "iaa_t",
-        "psi": 0.0131,
+        "psi": 0.0182,
         "psi_status": "STABLE",
-        "ks_stat": 0.0447,
-        "ks_pvalue": 0.698984,
+        "ks_stat": 0.0445,
+        "ks_pvalue": 0.704815,
         "ks_alert": false,
         "ref_mean": 7.671,
-        "cur_mean": 7.543,
+        "cur_mean": 7.8887,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ips_t",
-        "psi": 5.4932,
+        "psi": 5.2675,
         "psi_status": "SEVERE_DRIFT",
-        "ks_stat": 0.4602,
+        "ks_stat": 0.4569,
         "ks_pvalue": 0.0,
         "ks_alert": true,
         "ref_mean": 5.9397,
-        "cur_mean": 5.0643,
+        "cur_mean": 5.1985,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ipp_t",
-        "psi": 0.1987,
-        "psi_status": "MODERATE_DRIFT",
-        "ks_stat": 0.1587,
-        "ks_pvalue": 0.025446,
+        "psi": 0.0526,
+        "psi_status": "STABLE",
+        "ks_stat": 0.0578,
+        "ks_pvalue": 0.904883,
         "ks_alert": false,
         "ref_mean": 7.6126,
-        "cur_mean": 7.8125,
+        "cur_mean": 7.6853,
         "null_rate_ref": 0.4567,
-        "null_rate_cur": 0.68,
-        "null_rate_shift": 0.2233
+        "null_rate_cur": 0.6533,
+        "null_rate_shift": 0.1966
       },
       {
         "feature": "ipv_t",
-        "psi": 2.3955,
+        "psi": 1.4513,
         "psi_status": "SEVERE_DRIFT",
-        "ks_stat": 0.5096,
+        "ks_stat": 0.5028,
         "ks_pvalue": 0.0,
         "ks_alert": true,
         "ref_mean": 7.8,
-        "cur_mean": 6.5086,
+        "cur_mean": 6.586,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "ian_t",
-        "psi": 0.0041,
+        "psi": 0.0007,
         "psi_status": "STABLE",
-        "ks_stat": 0.0514,
-        "ks_pvalue": 0.52542,
+        "ks_stat": 0.0214,
+        "ks_pvalue": 0.999776,
         "ks_alert": false,
         "ref_mean": 6.875,
-        "cur_mean": 6.6333,
+        "cur_mean": 6.775,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "defasagem_t",
-        "psi": 0.0191,
+        "psi": 0.0036,
         "psi_status": "STABLE",
-        "ks_stat": 0.0514,
-        "ks_pvalue": 0.52542,
+        "ks_stat": 0.0214,
+        "ks_pvalue": 0.999776,
         "ks_alert": false,
         "ref_mean": -0.7676,
-        "cur_mean": -0.7967,
+        "cur_mean": -0.7767,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "idade_t",
-        "psi": 0.0236,
+        "psi": 0.0621,
         "psi_status": "STABLE",
-        "ks_stat": 0.0262,
-        "ks_pvalue": 0.994525,
+        "ks_stat": 0.0374,
+        "ks_pvalue": 0.871978,
         "ks_alert": false,
         "ref_mean": 11.5216,
-        "cur_mean": 11.64,
+        "cur_mean": 11.4167,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "tempo_passos_t",
-        "psi": 0.0198,
+        "psi": 0.0103,
         "psi_status": "STABLE",
-        "ks_stat": 0.0203,
-        "ks_pvalue": 0.999922,
+        "ks_stat": 0.047,
+        "ks_pvalue": 0.640224,
         "ks_alert": false,
         "ref_mean": 1.5657,
-        "cur_mean": 1.5567,
+        "cur_mean": 1.5233,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
       },
       {
         "feature": "fase_ord_t",
-        "psi": 0.007,
+        "psi": 0.0061,
         "psi_status": "STABLE",
-        "ks_stat": 0.0191,
-        "ks_pvalue": 0.999981,
+        "ks_stat": 0.0243,
+        "ks_pvalue": 0.998141,
         "ks_alert": false,
         "ref_mean": 2.6158,
-        "cur_mean": 2.7067,
+        "cur_mean": 2.5817,
         "null_rate_ref": 0.0,
         "null_rate_cur": 0.0,
         "null_rate_shift": 0.0
+      }
+    ],
+    "categorical_features": [
+      {
+        "psi": 0.0083,
+        "psi_status": "STABLE",
+        "tvd": 0.0114,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Alfa_a_F4": 0.9247,
+          "F5_a_F7": 0.0601,
+          "F8_ou_Superior": 0.0152
+        },
+        "cur_distribution": {
+          "Alfa_a_F4": 0.9233,
+          "F5_a_F7": 0.05,
+          "F8_ou_Superior": 0.0267
+        },
+        "feature": "fase_grupo_t"
+      },
+      {
+        "psi": 0.015,
+        "psi_status": "STABLE",
+        "tvd": 0.0184,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Publica": 0.8542,
+          "Privada_Bolsa_Parceria": 0.1274,
+          "Privada_Outros": 0.0176,
+          "Concluiu_EM_Univ": 0.0008
+        },
+        "cur_distribution": {
+          "Publica": 0.87,
+          "Privada_Bolsa_Parceria": 0.12,
+          "Privada_Outros": 0.0067,
+          "Concluiu_EM_Univ": 0.0033
+        },
+        "feature": "tipo_instituicao_t"
+      },
+      {
+        "psi": 0.0057,
+        "psi_status": "STABLE",
+        "tvd": 0.0377,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "Feminino": 0.5256,
+          "Masculino": 0.4744
+        },
+        "cur_distribution": {
+          "Feminino": 0.5633,
+          "Masculino": 0.4367
+        },
+        "feature": "genero_t"
+      },
+      {
+        "psi": 0.0297,
+        "psi_status": "STABLE",
+        "tvd": 0.0694,
+        "unseen_categories": [],
+        "unseen_share": 0.0,
+        "ref_distribution": {
+          "MISSING": 0.403,
+          "Ametista": 0.2853,
+          "Ágata": 0.1362,
+          "Topázio": 0.1298,
+          "Quartzo": 0.0457
+        },
+        "cur_distribution": {
+          "MISSING": 0.45,
+          "Ametista": 0.3033,
+          "Ágata": 0.11,
+          "Topázio": 0.0867,
+          "Quartzo": 0.05
+        },
+        "feature": "pedra_anterior_t"
       }
     ]
   },

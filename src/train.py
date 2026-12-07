@@ -2,10 +2,14 @@
 
 Scientific & MLOps guarantees:
 - Strict Dev/Val (2022->2023, 2023->2024) vs. untouched Out-of-Time Test (2024->2025).
-- Grouped CV (StratifiedGroupKFold by student_uid) prevents student leakage across folds.
-- All preprocessing lives inside sklearn Pipeline / ColumnTransformer.
-- Cost-sensitive threshold optimization (C_FN = 3 * C_FP) tuned strictly on Dev/Val OOF.
-- A priori Quality Gate blocks promotion if any criterion fails.
+- Grouped CV (StratifiedGroupKFold by student_uid) AND group-aware inner probability calibration
+  preventing multi-year student leakage across both outer and calibration folds.
+- Nested OOF threshold evaluation prevents optimistic bias in CV recall/precision/F1.
+- Strict temporal backtest inside Dev (2022->2023 train -> 2023->2024 val) reported alongside CV.
+- Feature engineering (`FeatureEngineeringTransformer`) and preprocessing live inside the Pipeline,
+  wrapped in `PassosMagicosServingModel` (PyFunc) with Pydantic validation for zero serving skew.
+- Fail-closed Quality Gate: if a candidate fails the a priori Dev/Val gate, OOT is NEVER touched
+  and `artifacts/champion_model.joblib` is NOT overwritten.
 """
 
 from __future__ import annotations
@@ -21,13 +25,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mlflow
-import mlflow.sklearn
+import mlflow.pyfunc
 import numpy as np
 import pandas as pd
 from mlflow.models import infer_signature
 from mlflow.tracking import MlflowClient
 from sklearn.base import clone
-from sklearn.calibration import CalibratedClassifierCV, calibration_curve
+from sklearn.calibration import calibration_curve
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import (
@@ -60,18 +64,25 @@ from src.config import (
     GATE_V2_ADR002_CONFIG,
     MODEL_CATEGORICAL_FEATURES,
     MODEL_NUMERIC_FEATURES,
-    OPTIONAL_MODEL_FEATURES,
+    OPTIONAL_RAW_INPUT_FEATURES,
     PathConfig,
     QualityGateConfig,
     RANDOM_STATE,
+    RAW_INPUT_FEATURES,
     TARGET_COL,
     is_databricks,
 )
+from src.features import FeatureEngineeringTransformer
 from src.quality import (
     QualityGateDecision,
     QualityReport,
     check_zero_leakage_columns,
     evaluate_model_quality_gate,
+)
+from src.serving_model import (
+    GroupCalibratedClassifier,
+    PassosMagicosServingModel,
+    coerce_raw_input_dataframe,
 )
 
 
@@ -94,7 +105,6 @@ def configure_mlflow(
         mlflow.set_experiment(exp_path)
         return exp_path
 
-    # Local tracking using SQLite backend + fixed artifact_location under project_root/mlruns
     db_path = (paths.project_root / "mlflow.db").resolve()
     tracking_uri = f"sqlite:///{db_path}"
     mlflow.set_tracking_uri(tracking_uri)
@@ -110,28 +120,35 @@ def configure_mlflow(
     return experiment_name
 
 
-def _log_sklearn_model_compat(
-    sk_model: Any,
+def _log_pyfunc_model_compat(
+    python_model: mlflow.pyfunc.PythonModel,
     artifact_name: str,
     signature: Any,
     input_example: pd.DataFrame,
+    code_dir: Path,
 ) -> Any:
-    """Support both MLflow 3.x (`name=`) and MLflow 2.x (`artifact_path=`) seamlessly."""
-    sig = inspect.signature(mlflow.sklearn.log_model)
+    """Log skew-free PyFunc model supporting both MLflow 3.x (`name=`) and 2.x (`artifact_path=`)."""
+    sig = inspect.signature(mlflow.pyfunc.log_model)
     kwargs: Dict[str, Any] = {
-        "sk_model": sk_model,
+        "python_model": python_model,
         "signature": signature,
         "input_example": input_example,
+        "code_paths": [str(code_dir)],
+        "pip_requirements": [
+            "mlflow>=2.19.0",
+            "numpy>=1.26.0,<3.0.0",
+            "pandas>=2.2.0,<3.0.0",
+            "scikit-learn>=1.5.0,<2.0.0",
+            "scipy>=1.13.0,<2.0.0",
+            "pydantic>=2.9.0,<3.0.0",
+            "cloudpickle>=3.0.0,<4.0.0",
+        ],
     }
     if "name" in sig.parameters:
         kwargs["name"] = artifact_name
     else:
         kwargs["artifact_path"] = artifact_name
-    if "serialization_format" in sig.parameters:
-        kwargs["serialization_format"] = mlflow.sklearn.SERIALIZATION_FORMAT_CLOUDPICKLE
-    if "pyfunc_predict_fn" in sig.parameters:
-        kwargs["pyfunc_predict_fn"] = "predict_proba"
-    return mlflow.sklearn.log_model(**kwargs)
+    return mlflow.pyfunc.log_model(**kwargs)
 
 
 def build_preprocessor() -> ColumnTransformer:
@@ -164,13 +181,24 @@ def build_preprocessor() -> ColumnTransformer:
     )
 
 
+def _fit_estimator_with_optional_groups(
+    est: Any, X: pd.DataFrame, y: np.ndarray, groups: Optional[np.ndarray] = None
+) -> Any:
+    """Pass `groups` when estimator is group-aware (e.g., GroupCalibratedClassifier)."""
+    if isinstance(est, GroupCalibratedClassifier):
+        return est.fit(X, y, groups=groups)
+    return est.fit(X, y)
+
+
 def build_model_registry() -> Dict[str, Tuple[str, Any]]:
-    """Return dictionary of {model_name: (role, sklearn_estimator)} for comparison."""
+    """Return dictionary of {model_name: (role, sklearn_estimator)} accepting RAW_INPUT_FEATURES."""
     preprocessor = build_preprocessor()
+    fe = FeatureEngineeringTransformer()
 
     # Baseline 1: Statistical prior baseline (no signal)
     dummy_pipe = Pipeline(
         steps=[
+            ("fe", clone(fe)),
             ("prep", clone(preprocessor)),
             ("clf", DummyClassifier(strategy="prior")),
         ]
@@ -194,6 +222,7 @@ def build_model_registry() -> Dict[str, Tuple[str, Any]]:
     )
     heuristic_inde_pipe = Pipeline(
         steps=[
+            ("fe", clone(fe)),
             ("prep", inde_only_prep),
             ("clf", LogisticRegression(C=1.0, random_state=RANDOM_STATE, max_iter=1000)),
         ]
@@ -202,14 +231,16 @@ def build_model_registry() -> Dict[str, Tuple[str, Any]]:
     # Candidate 1: Regularized Logistic Regression (interpretable, naturally calibrated)
     logreg_pipe = Pipeline(
         steps=[
+            ("fe", clone(fe)),
             ("prep", clone(preprocessor)),
             ("clf", LogisticRegression(C=0.25, random_state=RANDOM_STATE, max_iter=1000)),
         ]
     )
 
-    # Candidate 2: Random Forest + Platt Sigmoid Calibration
+    # Candidate 2: Random Forest + Group-Aware Platt Sigmoid Calibration (zero student leakage)
     rf_base = Pipeline(
         steps=[
+            ("fe", clone(fe)),
             ("prep", clone(preprocessor)),
             (
                 "clf",
@@ -224,11 +255,12 @@ def build_model_registry() -> Dict[str, Tuple[str, Any]]:
             ),
         ]
     )
-    rf_cal = CalibratedClassifierCV(estimator=rf_base, method="sigmoid", cv=5)
+    rf_cal = GroupCalibratedClassifier(estimator=rf_base, method="sigmoid", n_splits=5)
 
-    # Candidate 3: Extra Trees + Platt Sigmoid Calibration
+    # Candidate 3: Extra Trees + Group-Aware Platt Sigmoid Calibration (zero student leakage)
     et_base = Pipeline(
         steps=[
+            ("fe", clone(fe)),
             ("prep", clone(preprocessor)),
             (
                 "clf",
@@ -243,11 +275,12 @@ def build_model_registry() -> Dict[str, Tuple[str, Any]]:
             ),
         ]
     )
-    et_cal = CalibratedClassifierCV(estimator=et_base, method="sigmoid", cv=5)
+    et_cal = GroupCalibratedClassifier(estimator=et_base, method="sigmoid", n_splits=5)
 
     # Candidate 4: Regularized HistGradientBoosting (natively well-calibrated log-loss)
     hgb_reg = Pipeline(
         steps=[
+            ("fe", clone(fe)),
             ("prep", clone(preprocessor)),
             (
                 "clf",
@@ -266,6 +299,7 @@ def build_model_registry() -> Dict[str, Tuple[str, Any]]:
     # Candidate 5: GradientBoosting (shallow trees + subsampling)
     gb_reg = Pipeline(
         steps=[
+            ("fe", clone(fe)),
             ("prep", clone(preprocessor)),
             (
                 "clf",
@@ -337,9 +371,13 @@ def optimize_cost_threshold(
 
 
 def compute_classification_metrics(
-    y_true: np.ndarray, y_prob: np.ndarray, threshold: float, prefix: str = ""
+    y_true: np.ndarray,
+    y_prob: np.ndarray,
+    threshold: float,
+    prefix: str = "",
+    y_pred_override: Optional[np.ndarray] = None,
 ) -> Dict[str, float]:
-    y_pred = (y_prob >= threshold).astype(int)
+    y_pred = y_pred_override if y_pred_override is not None else (y_prob >= threshold).astype(int)
     p = f"{prefix}_" if prefix else ""
     return {
         f"{p}pr_auc": float(average_precision_score(y_true, y_prob)),
@@ -407,6 +445,44 @@ def compute_segment_error_analysis(
             )
         segments_out[seg_col] = rows
     return segments_out
+
+
+def compute_casa_magica_sensitivity(
+    oot_df: pd.DataFrame,
+    y_oot: np.ndarray,
+    oot_prob: np.ndarray,
+    threshold: float,
+) -> Dict[str, Any]:
+    """Audit OOT sensitivity to Casa Mágica (Fase 11) formula change in 2025 (0.5*IDA, no IAN)."""
+    if "eh_casa_magica_t1" not in oot_df.columns:
+        return {}
+    cm_mask = (oot_df["eh_casa_magica_t1"].to_numpy() == 1)
+    non_cm_mask = ~cm_mask
+    out: Dict[str, Any] = {
+        "full_oot": {
+            "n": int(len(y_oot)),
+            "n_pos": int(y_oot.sum()),
+            **compute_classification_metrics(y_oot, oot_prob, threshold),
+        }
+    }
+    if non_cm_mask.sum() > 0 and 0 < y_oot[non_cm_mask].sum() < non_cm_mask.sum():
+        out["excluding_casa_magica_t1"] = {
+            "n": int(non_cm_mask.sum()),
+            "n_pos": int(y_oot[non_cm_mask].sum()),
+            **compute_classification_metrics(y_oot[non_cm_mask], oot_prob[non_cm_mask], threshold),
+        }
+    if cm_mask.sum() > 0:
+        n_cm = int(cm_mask.sum())
+        n_pos_cm = int(y_oot[cm_mask].sum())
+        cm_entry: Dict[str, Any] = {
+            "n": n_cm,
+            "n_pos": n_pos_cm,
+            "prevalence": round(n_pos_cm / max(n_cm, 1), 4),
+        }
+        if 0 < n_pos_cm < n_cm:
+            cm_entry.update(compute_classification_metrics(y_oot[cm_mask], oot_prob[cm_mask], threshold))
+        out["only_casa_magica_t1"] = cm_entry
+    return out
 
 
 def _save_diagnostic_plots(
@@ -508,12 +584,12 @@ def _save_diagnostic_plots(
     plt.close(fig)
     saved.append(p3)
 
-    # 4. Permutation Importance (Top 15 — association, NOT causality)
+    # 4. Permutation Importance over RAW inputs (no collinear duplicate dilution)
     top_imp = perm_imp_df.head(15).iloc[::-1]
     fig, ax = plt.subplots(figsize=(8, 5.5))
     ax.barh(top_imp["feature"], top_imp["importance_mean"], xerr=top_imp["importance_std"])
-    ax.set_xlabel("Queda Média em PR-AUC (Permutation Importance — Associação Preditiva)")
-    ax.set_title("Importância Preditiva por Permutação (Não implica causalidade)")
+    ax.set_xlabel("Queda Média em PR-AUC (Permutation Importance — Features Brutas)")
+    ax.set_title("Importância Preditiva por Permutação (Associação, Não Causalidade)")
     ax.grid(axis="x", alpha=0.3)
     p4 = plots_dir / "permutation_importance.png"
     fig.tight_layout()
@@ -547,9 +623,11 @@ def _save_diagnostic_plots(
 
 
 def _build_reference_stats(dev_df: pd.DataFrame) -> Dict[str, Any]:
-    """Persist reference feature distributions from Dev split for PSI/KS drift monitoring."""
+    """Persist reference feature distributions (numeric + categorical) from Dev split."""
     numeric_stats: Dict[str, Any] = {}
     for col in MODEL_NUMERIC_FEATURES:
+        if col not in dev_df.columns:
+            continue
         s = dev_df[col].dropna().astype(float)
         if len(s) == 0:
             continue
@@ -567,8 +645,11 @@ def _build_reference_stats(dev_df: pd.DataFrame) -> Dict[str, Any]:
             "decile_edges": quantiles,
         }
 
+    cat_cols = list(dict.fromkeys(MODEL_CATEGORICAL_FEATURES + ["pedra_anterior_t"]))
     categorical_stats: Dict[str, Dict[str, float]] = {}
-    for col in MODEL_CATEGORICAL_FEATURES:
+    for col in cat_cols:
+        if col not in dev_df.columns:
+            continue
         vc = dev_df[col].fillna("MISSING").astype(str).value_counts(normalize=True)
         categorical_stats[col] = {str(k): round(float(v), 6) for k, v in vc.items()}
 
@@ -586,33 +667,37 @@ def run_training_pipeline(
     gate_config: Optional[QualityGateConfig] = None,
     experiment_name: str = "passos-magicos-risco-acompanhamento-t1",
 ) -> Dict[str, Any]:
-    """Execute full MLflow experiment suite, Quality Gate, and frozen OOT evaluation."""
+    """Execute full MLflow experiment suite, fail-closed Quality Gate, and frozen OOT evaluation."""
     paths = path_config or PathConfig()
     paths.ensure_dirs()
     gate_cfg = gate_config or QualityGateConfig()
 
     # Programmatic zero-leakage assertion right before training
-    leak_check = check_zero_leakage_columns(ALL_MODEL_FEATURES, layer="training_features")
-    if not leak_check.passed:
-        raise ValueError(f"Data leakage detected in training features: {leak_check.observed}")
+    leak_raw = check_zero_leakage_columns(RAW_INPUT_FEATURES, layer="training_raw_inputs")
+    leak_eng = check_zero_leakage_columns(ALL_MODEL_FEATURES, layer="training_features")
+    if not leak_raw.passed or not leak_eng.passed:
+        raise ValueError(
+            f"Data leakage detected in training features: raw={leak_raw.observed}, eng={leak_eng.observed}"
+        )
 
     exp_used = configure_mlflow(experiment_name=experiment_name, path_config=paths)
 
     dev_df = gold_df[gold_df["split"] == "dev"].reset_index(drop=True)
     oot_df = gold_df[gold_df["split"] == "oot_test"].reset_index(drop=True)
 
-    X_dev = dev_df[ALL_MODEL_FEATURES].copy()
+    X_dev = coerce_raw_input_dataframe(dev_df)
     y_dev = dev_df[TARGET_COL].to_numpy(dtype=int)
     groups_dev = dev_df["student_uid"].to_numpy()
 
-    X_oot = oot_df[ALL_MODEL_FEATURES].copy()
+    X_oot = coerce_raw_input_dataframe(oot_df)
     y_oot = oot_df[TARGET_COL].to_numpy(dtype=int)
 
-    # Interannual stability split inside Dev: train 2022->2023, validate 2023->2024
+    # Interannual strict temporal backtest inside Dev: train 2022->2023, validate 2023->2024
     mask_22 = (dev_df["ano_t"] == 2022).to_numpy()
     mask_23 = (dev_df["ano_t"] == 2023).to_numpy()
 
     sgkf = StratifiedGroupKFold(n_splits=5)
+    cv_splits = list(sgkf.split(X_dev, y_dev, groups_dev))
     models = build_model_registry()
 
     results_summary: Dict[str, Dict[str, Any]] = {}
@@ -624,26 +709,52 @@ def run_training_pipeline(
         fold_pr_aucs = []
         fold_roc_aucs = []
 
-        for train_idx, val_idx in sgkf.split(X_dev, y_dev, groups_dev):
+        for train_idx, val_idx in cv_splits:
             est_fold = clone(estimator)
-            est_fold.fit(X_dev.iloc[train_idx], y_dev[train_idx])
+            _fit_estimator_with_optional_groups(
+                est_fold, X_dev.iloc[train_idx], y_dev[train_idx], groups=groups_dev[train_idx]
+            )
             probs = est_fold.predict_proba(X_dev.iloc[val_idx])[:, 1]
             oof_prob[val_idx] = probs
             fold_pr_aucs.append(float(average_precision_score(y_dev[val_idx], probs)))
             fold_roc_aucs.append(float(roc_auc_score(y_dev[val_idx], probs)))
 
-        # Interannual check inside Dev (2022->2023 training -> 2023->2024 validation)
-        est_temp = clone(estimator)
-        est_temp.fit(X_dev.iloc[mask_22], y_dev[mask_22])
-        prob_23 = est_temp.predict_proba(X_dev.iloc[mask_23])[:, 1]
+        # Unbiased Nested OOF threshold evaluation: each fold's threshold is tuned strictly on != fold
+        oof_pred_nested = np.zeros(len(dev_df), dtype=int)
+        nested_thresholds: List[float] = []
+        for train_idx, val_idx in cv_splits:
+            thr_k, _ = optimize_cost_threshold(y_dev[train_idx], oof_prob[train_idx], gate_cfg)
+            nested_thresholds.append(thr_k)
+            oof_pred_nested[val_idx] = (oof_prob[val_idx] >= thr_k).astype(int)
 
+        # Single production threshold selected on full Dev OOF
         opt_thr, sweep_df = optimize_cost_threshold(y_dev, oof_prob, gate_cfg)
-        cv_metrics = compute_classification_metrics(y_dev, oof_prob, opt_thr, prefix="cv")
+        cv_metrics = compute_classification_metrics(
+            y_dev, oof_prob, opt_thr, prefix="cv", y_pred_override=oof_pred_nested
+        )
         cv_metrics["cv_pr_auc_fold_std"] = float(np.std(fold_pr_aucs))
         cv_metrics["cv_roc_auc_fold_std"] = float(np.std(fold_roc_aucs))
-        temp_metrics = compute_classification_metrics(
-            y_dev[mask_23], prob_23, opt_thr, prefix="dev_temp_23_24"
-        )
+        cv_metrics["cv_nested_thr_mean"] = float(np.mean(nested_thresholds))
+        cv_metrics["cv_nested_thr_std"] = float(np.std(nested_thresholds))
+
+        # Strict temporal backtest inside Dev (2022->2023 training -> 2023->2024 validation)
+        temp_metrics: Dict[str, float] = {}
+        if mask_22.sum() > 10 and mask_23.sum() > 10:
+            est_temp = clone(estimator)
+            _fit_estimator_with_optional_groups(
+                est_temp, X_dev.iloc[mask_22], y_dev[mask_22], groups=groups_dev[mask_22]
+            )
+            prob_23 = est_temp.predict_proba(X_dev.iloc[mask_23])[:, 1]
+            # Tune temporal threshold strictly on 2022->2023 OOF (zero leakage from 2023->2024)
+            thr_22, _ = optimize_cost_threshold(y_dev[mask_22], oof_prob[mask_22], gate_cfg)
+            temp_metrics = compute_classification_metrics(
+                y_dev[mask_23], prob_23, thr_22, prefix="dev_temp_23_24"
+            )
+            prev_23 = float(y_dev[mask_23].mean())
+            if prev_23 > 0:
+                temp_metrics["dev_temp_23_24_pr_auc_lift"] = float(
+                    temp_metrics["dev_temp_23_24_pr_auc"] / prev_23
+                )
 
         oof_predictions[model_name] = oof_prob
         sweep_tables[model_name] = sweep_df
@@ -654,7 +765,8 @@ def run_training_pipeline(
                     "model_name": model_name,
                     "model_role": role,
                     "target_col": TARGET_COL,
-                    "cv_strategy": "StratifiedGroupKFold_5_by_student_uid",
+                    "cv_strategy": "StratifiedGroupKFold_5_by_student_uid_with_nested_threshold",
+                    "calibration_group_aware": "true",
                     "oot_untouched_during_selection": "true",
                 }
             )
@@ -663,7 +775,8 @@ def run_training_pipeline(
                     "model_name": model_name,
                     "role": role,
                     "n_dev_rows": len(dev_df),
-                    "n_features": len(ALL_MODEL_FEATURES),
+                    "n_raw_input_features": len(RAW_INPUT_FEATURES),
+                    "n_internal_model_features": len(ALL_MODEL_FEATURES),
                     "fn_cost_weight": gate_cfg.fn_cost_weight,
                     "fp_cost_weight": gate_cfg.fp_cost_weight,
                     "selected_threshold_dev_oof": opt_thr,
@@ -675,6 +788,7 @@ def run_training_pipeline(
                 "run_id": run.info.run_id,
                 "role": role,
                 "threshold_dev_oof": opt_thr,
+                "nested_fold_thresholds": nested_thresholds,
                 **cv_metrics,
                 **temp_metrics,
             }
@@ -712,11 +826,62 @@ def run_training_pipeline(
         dev_prevalence=dev_prevalence,
     )
 
-    # Fit winning candidate ONCE on full Dev split (1,248 transitions)
-    champion_model = clone(models[champion_name][1])
-    champion_model.fit(X_dev, y_dev)
+    # FAIL-CLOSED QUALITY GATE: if rejected, do NOT touch OOT and do NOT overwrite champion_model.joblib!
+    if not gate_decision.approved:
+        with mlflow.start_run(run_name=f"blocked_{champion_name}") as blocked_run:
+            mlflow.set_tags(
+                {
+                    "model_name": champion_name,
+                    "model_role": "quality_gate_blocked",
+                    "quality_gate_version": gate_decision.gate_version,
+                    "quality_gate_approved": "false",
+                    "oot_evaluated": "false",
+                    "target_col": TARGET_COL,
+                }
+            )
+            mlflow.log_params(
+                {
+                    "champion_model_name": champion_name,
+                    "frozen_threshold": frozen_threshold,
+                    "quality_gate_version": gate_decision.gate_version,
+                    "quality_gate_approved": False,
+                }
+            )
+            mlflow.log_metrics(
+                {
+                    **{k: v for k, v in results_summary[champion_name].items() if isinstance(v, float)},
+                    "quality_gate_passed_flag": 0.0,
+                }
+            )
+            blocked_run_id = blocked_run.info.run_id
 
-    # Evaluate ONCE on untouched Out-of-Time Test (2024->2025, 753 transitions)
+        summary = {
+            "experiment_name": exp_used,
+            "champion_model_name": champion_name,
+            "champion_run_id": blocked_run_id,
+            "champion_model_uri": None,
+            "frozen_threshold": frozen_threshold,
+            "dev_prevalence": round(dev_prevalence, 6),
+            "oot_evaluated": False,
+            "quality_gate": gate_decision.to_dict(),
+            "quality_gate_v1_legacy_audit": gate_v1_audit.to_dict(),
+            "dev_cv_comparison": results_summary,
+            "oot_test_metrics_2024_2025": None,
+            "casa_magica_oot_sensitivity": None,
+            "dev_segment_analysis": None,
+            "oot_segment_analysis": None,
+            "top_permutation_importance": [],
+        }
+        (paths.artifacts_dir / "training_summary.json").write_text(
+            json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        return summary
+
+    # Quality Gate APPROVED -> Fit winning candidate ONCE on full Dev split
+    champion_model = clone(models[champion_name][1])
+    _fit_estimator_with_optional_groups(champion_model, X_dev, y_dev, groups=groups_dev)
+
+    # Evaluate ONCE on untouched Out-of-Time Test (2024->2025)
     oot_prob = champion_model.predict_proba(X_oot)[:, 1]
     oot_metrics = compute_classification_metrics(
         y_oot, oot_prob, threshold=frozen_threshold, prefix="oot"
@@ -727,8 +892,11 @@ def run_training_pipeline(
     dev_segments = compute_segment_error_analysis(
         dev_df, y_dev, oof_predictions[champion_name], threshold=frozen_threshold
     )
+    casa_magica_sensitivity = compute_casa_magica_sensitivity(
+        oot_df, y_oot, oot_prob, threshold=frozen_threshold
+    )
 
-    # Permutation Importance on Dev OOF / OOT (association, never causality)
+    # Permutation Importance over RAW inputs (FeatureEngineeringTransformer recalculates derived cols!)
     perm = permutation_importance(
         champion_model,
         X_oot,
@@ -741,7 +909,7 @@ def run_training_pipeline(
     perm_imp_df = (
         pd.DataFrame(
             {
-                "feature": ALL_MODEL_FEATURES,
+                "feature": RAW_INPUT_FEATURES,
                 "importance_mean": perm.importances_mean,
                 "importance_std": perm.importances_std,
             }
@@ -765,23 +933,32 @@ def run_training_pipeline(
         oot_segments=oot_segments,
     )
 
-    # Save reference feature statistics & Dev baseline sample for drift monitoring
+    # Save reference feature statistics & Dev baseline sample WITH OOF scores (MED-03: no in-sample score bias)
     ref_stats = _build_reference_stats(dev_df)
     ref_stats_path = paths.artifacts_dir / "reference_feature_stats.json"
     ref_stats_path.write_text(json.dumps(ref_stats, indent=2, ensure_ascii=False), encoding="utf-8")
-    dev_df[ALL_MODEL_FEATURES].to_parquet(
+
+    ref_dev_out = dev_df[list(dict.fromkeys(RAW_INPUT_FEATURES + ALL_MODEL_FEATURES))].copy()
+    ref_dev_out.attrs = {}
+    ref_dev_out["oof_risk_score"] = oof_predictions[champion_name].astype("float64")
+    ref_dev_out.to_parquet(
         paths.artifacts_dir / "reference_dev_features.parquet", index=False
     )
 
-    # Log final champion run with signature (explicitly nullable optional cols), input_example, plots, and Quality Gate audit
+    # Build skew-free PyFunc wrapper + signature over RAW_INPUT_FEATURES (19 cols, explicitly nullable optionals)
+    pyfunc_wrapper = PassosMagicosServingModel(
+        pipeline=champion_model, frozen_threshold=frozen_threshold
+    )
     sig_sample = X_dev.head(8).copy()
-    for opt_col in OPTIONAL_MODEL_FEATURES:
+    for opt_col in OPTIONAL_RAW_INPUT_FEATURES:
         if opt_col in sig_sample.columns:
-            sig_sample.iloc[4, sig_sample.columns.get_loc(opt_col)] = np.nan
+            sig_sample.iloc[4, sig_sample.columns.get_loc(opt_col)] = (
+                None if opt_col == "pedra_anterior_t" else np.nan
+            )
     input_example = sig_sample.head(5).copy()
-    signature = infer_signature(sig_sample, champion_model.predict_proba(sig_sample))
+    signature = infer_signature(sig_sample, pyfunc_wrapper.predict(None, sig_sample))
 
-    # Persist local bundle metadata alongside MLflow model
+    # Persist local bundle metadata alongside MLflow model (ONLY after gate approval)
     bundle_meta: Dict[str, Any] = {
         "champion_model_name": champion_name,
         "frozen_threshold": frozen_threshold,
@@ -791,15 +968,18 @@ def run_training_pipeline(
         "tier_watch_threshold": round(
             max(0.05, frozen_threshold - gate_cfg.tier_watch_margin), 4
         ),
+        "raw_input_features": RAW_INPUT_FEATURES,
         "feature_columns": ALL_MODEL_FEATURES,
-        "optional_feature_columns": list(OPTIONAL_MODEL_FEATURES),
+        "optional_raw_input_features": list(OPTIONAL_RAW_INPUT_FEATURES),
         "dev_prevalence": round(dev_prevalence, 6),
         "quality_gate_version": gate_decision.gate_version,
         "quality_gate_approved": gate_decision.approved,
         "quality_gate_reasons": gate_decision.reasons,
         "quality_gate_v1_legacy_approved": gate_v1_audit.approved,
         "quality_gate_v1_legacy_reasons": gate_v1_audit.reasons,
-        "target_definition": "INDE_{t+1} < 6.0 OR (INDE_{t+1} < 7.0 AND delta_INDE <= -0.3)",
+        "target_definition": "INDE_{t+1} <= 6.0 OR (INDE_{t+1} <= 7.0 AND delta_INDE <= -0.3)",
+        "embedded_feature_engineering": True,
+        "embedded_pydantic_validation": True,
     }
     bundle_meta_path = paths.artifacts_dir / "model_metadata.json"
     joblib.dump(champion_model, paths.artifacts_dir / "champion_model.joblib")
@@ -810,8 +990,11 @@ def run_training_pipeline(
                 "model_name": champion_name,
                 "model_role": "champion_candidate",
                 "quality_gate_version": gate_decision.gate_version,
-                "quality_gate_approved": str(gate_decision.approved).lower(),
+                "quality_gate_approved": "true",
                 "quality_gate_v1_legacy_approved": str(gate_v1_audit.approved).lower(),
+                "embedded_feature_engineering": "true",
+                "embedded_pydantic_validation": "true",
+                "oot_evaluated": "true",
                 "target_col": TARGET_COL,
                 "oot_split": "2024->2025",
             }
@@ -822,9 +1005,11 @@ def run_training_pipeline(
                 "frozen_threshold": frozen_threshold,
                 "n_dev_rows": len(dev_df),
                 "n_oot_rows": len(oot_df),
+                "n_raw_input_features": len(RAW_INPUT_FEATURES),
+                "n_internal_model_features": len(ALL_MODEL_FEATURES),
                 "dev_prevalence": round(dev_prevalence, 6),
                 "quality_gate_version": gate_decision.gate_version,
-                "quality_gate_approved": gate_decision.approved,
+                "quality_gate_approved": True,
                 "quality_gate_v1_legacy_approved": gate_v1_audit.approved,
             }
         )
@@ -834,15 +1019,16 @@ def run_training_pipeline(
                 **oot_metrics,
                 "cv_pr_auc_lift": float(results_summary[champion_name]["cv_pr_auc"] / dev_prevalence),
                 "oot_pr_auc_lift": float(oot_metrics["oot_pr_auc"] / float(y_oot.mean())),
-                "quality_gate_passed_flag": 1.0 if gate_decision.approved else 0.0,
+                "quality_gate_passed_flag": 1.0,
                 "quality_gate_v1_legacy_passed_flag": 1.0 if gate_v1_audit.approved else 0.0,
             }
         )
-        logged_model_info = _log_sklearn_model_compat(
-            sk_model=champion_model,
+        logged_model_info = _log_pyfunc_model_compat(
+            python_model=pyfunc_wrapper,
             artifact_name="model",
             signature=signature,
             input_example=input_example,
+            code_dir=paths.project_root / "src",
         )
         champion_run_id = champ_run.info.run_id
         champion_model_uri = str(
@@ -865,10 +1051,12 @@ def run_training_pipeline(
         "champion_model_uri": champion_model_uri,
         "frozen_threshold": frozen_threshold,
         "dev_prevalence": round(dev_prevalence, 6),
+        "oot_evaluated": True,
         "quality_gate": gate_decision.to_dict(),
         "quality_gate_v1_legacy_audit": gate_v1_audit.to_dict(),
         "dev_cv_comparison": results_summary,
         "oot_test_metrics_2024_2025": oot_metrics,
+        "casa_magica_oot_sensitivity": casa_magica_sensitivity,
         "dev_segment_analysis": dev_segments,
         "oot_segment_analysis": oot_segments,
         "top_permutation_importance": perm_imp_df.head(15).to_dict(orient="records"),
@@ -884,8 +1072,8 @@ if __name__ == "__main__":
     from src.data import build_silver_unified, ingest_bronze_from_excel
     from src.features import build_gold_transitions
 
-    raw_sheets, b_audit, _ = ingest_bronze_from_excel()
-    silver_df, s_audit, _ = build_silver_unified(raw_sheets)
+    bronze_df, b_audit, _ = ingest_bronze_from_excel()
+    silver_df, s_audit, _ = build_silver_unified(bronze_df)
     gold_df, g_audit, g_report = build_gold_transitions(
         silver_df,
         bronze_total_rows=b_audit["total_raw_rows"],
@@ -900,6 +1088,7 @@ if __name__ == "__main__":
             "quality_gate_approved": summary["quality_gate"]["approved"],
             "quality_gate_reasons": summary["quality_gate"]["reasons"],
             "oot_metrics": summary["oot_test_metrics_2024_2025"],
+            "casa_magica_oot_sensitivity": summary["casa_magica_oot_sensitivity"],
         },
         indent=2,
         ensure_ascii=False,

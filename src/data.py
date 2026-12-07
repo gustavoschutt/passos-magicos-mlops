@@ -2,7 +2,13 @@
 
 Compatible with both Databricks Serverless (Delta tables in Unity Catalog)
 and local execution (Parquet + JSON audit artifacts).
-Zero raw PII is persisted to disk or logged.
+Design invariants:
+- Bronze stores full non-PII row payloads (JSON) + deterministic cryptographic hashes
+  (`ra_hash_global`, `ra_hash_year`, `dob_hash`), making Silver 100% reprocessable
+  directly from Bronze Delta/Parquet without re-reading raw Excel files.
+- Zero raw PII (`Nome`, `Data de Nasc`, `Avaliador*`, raw `RA`) is persisted to disk or logged.
+- Deterministic canonical sorting on `load_dataframe` guarantees reproducible execution across
+  Spark partitions and local Parquet.
 """
 
 from __future__ import annotations
@@ -12,7 +18,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -29,6 +35,8 @@ from src.config import (
 from src.quality import (
     QualityReport,
     check_allowed_values,
+    check_longitudinal_monotonicity,
+    check_max_duplicate_content,
     check_no_nulls,
     check_non_empty,
     check_numeric_range,
@@ -86,6 +94,25 @@ def _file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _serialize_cell_for_bronze(val: Any) -> Any:
+    """Serialize an arbitrary Excel cell value into JSON-safe form without losing 1900-01-XX dates."""
+    if val is None or (isinstance(val, float) and np.isnan(val)):
+        return None
+    if isinstance(val, (pd.Timestamp, dt.datetime)):
+        return val.strftime("%Y-%m-%dT%H:%M:%S")
+    if isinstance(val, dt.date):
+        return val.strftime("%Y-%m-%d")
+    if pd.isna(val):
+        return None
+    if isinstance(val, (np.integer, int)):
+        return int(val)
+    if isinstance(val, (np.floating, float)):
+        return float(val)
+    if isinstance(val, (np.bool_, bool)):
+        return bool(val)
+    return str(val)
+
+
 def _clean_numeric_series(series: pd.Series) -> pd.Series:
     """Convert raw object series to float, turning Excel error strings & 'INCLUIR' into NaN."""
     cleaned = series.copy()
@@ -101,6 +128,7 @@ def _clean_idade_series(series: pd.Series) -> Tuple[pd.Series, int]:
     """Fix PEDE2023 Excel date serialization bug where ages 7..26 were stored as 1900-01-XX."""
     fixed_count = 0
     out_vals = []
+    iso_1900_re = re.compile(r"^1900-01-(\d{2})(?:[T\s].*)?$")
     for v in series:
         if pd.isna(v):
             out_vals.append(np.nan)
@@ -110,6 +138,16 @@ def _clean_idade_series(series: pd.Series) -> Tuple[pd.Series, int]:
                 fixed_count += 1
             else:
                 out_vals.append(np.nan)
+        elif isinstance(v, str):
+            m = iso_1900_re.match(v.strip())
+            if m:
+                out_vals.append(float(int(m.group(1))))
+                fixed_count += 1
+            else:
+                try:
+                    out_vals.append(float(v))
+                except (TypeError, ValueError):
+                    out_vals.append(np.nan)
         else:
             try:
                 out_vals.append(float(v))
@@ -294,53 +332,116 @@ def save_dataframe(
         return str(local_parquet_path)
 
 
+def _canonical_sort_dataframe(
+    df: pd.DataFrame, sort_by: Optional[Sequence[str]] = None
+) -> pd.DataFrame:
+    """Apply deterministic row ordering to eliminate Spark partition order non-determinism."""
+    if sort_by:
+        cols = [c for c in sort_by if c in df.columns]
+    else:
+        candidates = (
+            ["ano_origem", "row_index"],
+            ["ano", "student_uid"],
+            ["ano_t", "student_uid"],
+            ["timestamp_utc", "request_id"],
+        )
+        cols = []
+        for cand in candidates:
+            if all(c in df.columns for c in cand):
+                cols = cand
+                break
+    if cols:
+        return df.sort_values(cols, kind="mergesort").reset_index(drop=True)
+    return df.reset_index(drop=True)
+
+
 def load_dataframe(
     table_name: str,
     local_parquet_path: Path,
     spark: Any = None,
+    sort_by: Optional[Sequence[str]] = None,
 ) -> pd.DataFrame:
-    """Load DataFrame from Databricks Delta (Unity Catalog) or local Parquet."""
+    """Load DataFrame from Databricks Delta (Unity Catalog) or local Parquet with deterministic sort."""
     if spark is not None:
-        return spark.table(table_name).toPandas()
+        df = spark.table(table_name).toPandas()
+        # Spark Connect attaches non-JSON-serializable PlanMetrics to df.attrs; clear before parquet/serialization
+        df.attrs = {}
+        return _canonical_sort_dataframe(df, sort_by=sort_by)
     if not local_parquet_path.is_file():
         raise FileNotFoundError(f"Tabela local não encontrada: {local_parquet_path}")
-    return pd.read_parquet(local_parquet_path)
+    df = pd.read_parquet(local_parquet_path)
+    df.attrs = {}
+    return _canonical_sort_dataframe(df, sort_by=sort_by)
 
 
 def ingest_bronze_from_excel(
     xlsx_path: str | Path | None = None,
     path_config: Optional[PathConfig] = None,
     spark: Any = None,
-) -> Tuple[Dict[int, pd.DataFrame], Dict[str, Any], QualityReport]:
-    """Read raw PEDE 2022-2025 Excel sheets, audit anomalies, and persist anonymized Bronze."""
+) -> Tuple[pd.DataFrame, Dict[str, Any], QualityReport]:
+    """Read raw PEDE 2022-2025 Excel sheets, audit anomalies, and persist reprocessable non-PII Bronze."""
     paths = path_config or PathConfig()
     paths.ensure_dirs()
     resolved_path = resolve_xlsx_path(xlsx_path)
 
-    raw_sheets: Dict[int, pd.DataFrame] = {}
     bronze_audit: Dict[str, Any] = {
         "source_filename": resolved_path.name,
         "source_sha256": _file_sha256(resolved_path),
         "ingested_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "reprocessable_from_bronze": True,
+        "pii_stripped_patterns": list(PII_RAW_PATTERNS) + ["RA (hashed only)"],
         "sheets": {},
     }
     report = QualityReport(layer="bronze")
 
-    bronze_rows_redacted = []
+    bronze_chunks: List[pd.DataFrame] = []
     for sheet_name in EXPECTED_SHEETS:
         year = int(sheet_name.replace("PEDE", ""))
         df = pd.read_excel(resolved_path, sheet_name=sheet_name, dtype=object)
-        raw_sheets[year] = df
 
         atingiu_non_null = int(df["Atingiu PV"].notna().sum()) if "Atingiu PV" in df.columns else 0
         atingiu_null_pct = round((1.0 - atingiu_non_null / max(len(df), 1)) * 100.0, 2)
         inde_col = f"INDE {year}" if f"INDE {year}" in df.columns else f"INDE {str(year)[2:]}"
         incluir_cnt = int((df[inde_col].astype(str).str.strip().str.upper() == "INCLUIR").sum())
 
+        dob_hash_s = _hash_dob(df["Data de Nasc"]) if "Data de Nasc" in df.columns else pd.Series(np.nan, index=df.index)
+        genero_norm = _normalize_genero(df["Gênero"])
+        inde_r6 = _clean_numeric_series(df[inde_col]).round(6)
+        inde_prev_r6 = (
+            _clean_numeric_series(df["INDE 24"]).round(6)
+            if year == 2025 and "INDE 24" in df.columns
+            else pd.Series(np.nan, index=df.index)
+        )
+
+        # Audit content duplicates (catches duplicate student across distinct RAs like RA-325/RA-536)
+        dup_probe = pd.DataFrame(
+            {
+                "dob_hash": dob_hash_s,
+                "genero": genero_norm,
+                "ano_ingresso": _clean_numeric_series(df["Ano ingresso"]),
+                "inde_r6": inde_r6,
+                "inde_prev_r6": inde_prev_r6,
+            }
+        )
+        subset_cols = (
+            ["dob_hash", "genero", "ano_ingresso", "inde_prev_r6", "inde_r6"]
+            if year == 2025
+            else ["dob_hash", "genero", "ano_ingresso", "inde_r6"]
+        )
+        # Allow <= 1 known duplicate pair in raw PEDE2025 (RA-325/RA-536) so Bronze audits it and Silver deduplicates it
+        dup_check = check_max_duplicate_content(
+            dup_probe,
+            layer=f"bronze_{sheet_name}",
+            subset_columns=subset_cols,
+            max_duplicate_rows=1 if year == 2025 else 0,
+            check_name=f"content_duplicates_{sheet_name}",
+        )
+
         bronze_audit["sheets"][sheet_name] = {
             "rows": int(len(df)),
             "cols": int(df.shape[1]),
             "unique_ra": int(df["RA"].astype(str).str.strip().nunique()),
+            "content_duplicate_rows_detected": int(dup_check.observed),
             "atingiu_pv_non_null": atingiu_non_null,
             "atingiu_pv_null_pct": atingiu_null_pct,
             "inde_incluir_tokens": incluir_cnt,
@@ -348,26 +449,41 @@ def ingest_bronze_from_excel(
         report.add(check_non_empty(df, layer=f"bronze_{sheet_name}", min_rows=500))
         report.add(check_required_columns(df, layer=f"bronze_{sheet_name}", required_columns=["RA", "Fase", inde_col]))
         report.add(check_unique_key(df, layer=f"bronze_{sheet_name}", key_columns=["RA"]))
+        report.add(dup_check)
 
-        # Persist Bronze without raw PII (strip Nome, Data de Nasc, Avaliador*)
+        # Persist full non-PII payload JSON (strip RA, Nome, Data de Nasc, Avaliador*)
         safe_cols = [
             c for c in df.columns
-            if not any(pat in str(c).lower() for pat in PII_RAW_PATTERNS)
+            if str(c).strip().upper() != "RA"
+            and not any(pat in str(c).lower() for pat in PII_RAW_PATTERNS)
         ]
+        payload_jsons = [
+            json.dumps(
+                {str(c): _serialize_cell_for_bronze(row_vals[i]) for i, c in enumerate(safe_cols)},
+                ensure_ascii=False,
+            )
+            for row_vals in df[safe_cols].itertuples(index=False, name=None)
+        ]
+        ra_clean = df["RA"].astype(str).str.strip()
         sub = pd.DataFrame(
             {
-                "ano_origem": year,
-                "ra_hash": df["RA"].astype(str).str.strip().map(lambda x: _sha256_short(f"{year}:{x}")),
+                "ano_origem": int(year),
+                "row_index": np.arange(len(df), dtype=np.int64),
+                "ra_hash": ra_clean.map(lambda x: _sha256_short(f"{year}:{x}")),
+                "ra_hash_global": ra_clean.map(lambda x: _sha256_short(f"pede_ra_v1:{x}")),
+                "dob_hash": dob_hash_s,
                 "fase_raw": df["Fase"].astype(str),
                 "inde_raw": df[inde_col].astype(str),
                 "atingiu_pv_raw": df["Atingiu PV"].astype(str) if "Atingiu PV" in df.columns else "nan",
-                "n_cols_origem": len(safe_cols),
+                "n_cols_origem": int(len(safe_cols)),
+                "payload_json": payload_jsons,
             }
         )
-        bronze_rows_redacted.append(sub)
+        bronze_chunks.append(sub)
 
-    bronze_audit["total_raw_rows"] = sum(len(df) for df in raw_sheets.values())
-    bronze_df = pd.concat(bronze_rows_redacted, ignore_index=True)
+    bronze_df = pd.concat(bronze_chunks, ignore_index=True)
+    bronze_df = _canonical_sort_dataframe(bronze_df, sort_by=["ano_origem", "row_index"])
+    bronze_audit["total_raw_rows"] = int(len(bronze_df))
 
     report.assert_passed()
     bronze_target = save_dataframe(
@@ -381,13 +497,25 @@ def ingest_bronze_from_excel(
         json.dumps(bronze_audit, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     report.save_json(paths.artifacts_dir / "quality_report_bronze.json")
-    return raw_sheets, bronze_audit, report
+    return bronze_df, bronze_audit, report
+
+
+def _expand_bronze_year(bronze_year_df: pd.DataFrame) -> pd.DataFrame:
+    """Reconstruct a year DataFrame strictly from Bronze non-PII payload_json + hashes."""
+    ordered = bronze_year_df.sort_values("row_index", kind="mergesort").reset_index(drop=True)
+    records = [json.loads(js) for js in ordered["payload_json"]]
+    expanded = pd.DataFrame(records)
+    expanded["_ra_hash_global"] = ordered["ra_hash_global"].to_numpy()
+    expanded["_ra_hash_year"] = ordered["ra_hash"].to_numpy()
+    expanded["_dob_hash"] = ordered["dob_hash"].to_numpy()
+    return expanded
 
 
 def _standardize_year_sheet(df: pd.DataFrame, year: int) -> Tuple[pd.DataFrame, Dict[str, int]]:
-    """Standardize a single PEDE year sheet into the unified Silver schema."""
+    """Standardize a single PEDE year sheet (from Bronze or legacy DataFrame) into Silver schema."""
     inde_col = f"INDE {year}" if f"INDE {year}" in df.columns else f"INDE {str(year)[2:]}"
     pedra_col = f"Pedra {year}" if f"Pedra {year}" in df.columns else f"Pedra {str(year)[2:]}"
+    prev_pedra_col = f"Pedra {str(year - 1)[2:]}"
     idade_col = "Idade 22" if year == 2022 else "Idade"
     defas_col = "Defas" if year == 2022 else "Defasagem"
     mat_col = "Matem" if year == 2022 else "Mat"
@@ -411,17 +539,33 @@ def _standardize_year_sheet(df: pd.DataFrame, year: int) -> Tuple[pd.DataFrame, 
     eh_cm = [p[1] for p in parsed_phases]
     eh_univ = [p[2] for p in parsed_phases]
 
+    if "_ra_hash_global" in df.columns:
+        ra_hash_global = df["_ra_hash_global"]
+        ra_hash_year = df["_ra_hash_year"]
+        dob_hash = df["_dob_hash"]
+    else:
+        ra_clean = df["RA"].astype(str).str.strip()
+        ra_hash_global = ra_clean.map(lambda ra: _sha256_short(f"pede_ra_v1:{ra}"))
+        ra_hash_year = ra_clean.map(lambda ra: _sha256_short(f"{year}:{ra}"))
+        dob_hash = _hash_dob(df["Data de Nasc"]) if "Data de Nasc" in df.columns else pd.Series(np.nan, index=df.index)
+
     out = pd.DataFrame(
         {
             "ano": int(year),
-            "_ra_raw": df["RA"].astype(str).str.strip(),
-            "_dob_hash": _hash_dob(df["Data de Nasc"]) if "Data de Nasc" in df.columns else np.nan,
+            "_ra_hash_global": ra_hash_global.to_numpy(),
+            "_ra_hash_year": ra_hash_year.to_numpy(),
+            "_dob_hash": dob_hash.to_numpy(),
             "fase_raw": df["Fase"].astype(str).str.strip(),
             "fase_ord_harmonizada": pd.Series(fase_ord, dtype="float64"),
             "eh_casa_magica": pd.Series(eh_cm, dtype="int64"),
             "eh_universitario_ou_formado": pd.Series(eh_univ, dtype="int64"),
             "inde": _clean_numeric_series(df[inde_col]),
             "pedra": _normalize_pedra(df[pedra_col]),
+            "pedra_anterior": (
+                _normalize_pedra(df[prev_pedra_col])
+                if prev_pedra_col in df.columns
+                else pd.Series(np.nan, index=df.index, dtype="object")
+            ),
             "ian": _clean_numeric_series(df["IAN"]),
             "ida": _clean_numeric_series(df["IDA"]),
             "ieg": _clean_numeric_series(df["IEG"]),
@@ -439,7 +583,7 @@ def _standardize_year_sheet(df: pd.DataFrame, year: int) -> Tuple[pd.DataFrame, 
             "tempo_passos": tempo_passos,
             "genero": _normalize_genero(df["Gênero"]),
             "tipo_instituicao": _normalize_instituicao(df["Instituição de ensino"]),
-            "_inde_24_prev": _clean_numeric_series(df["INDE 24"]) if year == 2025 else pd.Series(np.nan, index=df.index),
+            "_inde_24_prev": _clean_numeric_series(df["INDE 24"]) if year == 2025 and "INDE 24" in df.columns else pd.Series(np.nan, index=df.index),
         }
     )
 
@@ -452,40 +596,62 @@ def _standardize_year_sheet(df: pd.DataFrame, year: int) -> Tuple[pd.DataFrame, 
         "idade_date_bug_fixed": idade_date_fixes,
         "clamped_rounding_overflows": clamped_total,
         "casa_magica_count": int(sum(eh_cm)),
+        "pedra_anterior_non_null": int(out["pedra_anterior"].notna().sum()),
     }
     return out, stats
 
 
 def build_silver_unified(
-    raw_sheets: Dict[int, pd.DataFrame],
+    bronze_source: Optional[Union[pd.DataFrame, Dict[int, pd.DataFrame]]] = None,
     path_config: Optional[PathConfig] = None,
     spark: Any = None,
 ) -> Tuple[pd.DataFrame, Dict[str, Any], QualityReport]:
-    """Clean, harmonize, deduplicate, and reconstruct longitudinal student_uid across 2022-2025."""
+    """Clean, harmonize, deduplicate, and reconstruct longitudinal student_uid strictly from Bronze."""
     paths = path_config or PathConfig()
     paths.ensure_dirs()
 
-    yearly_frames: Dict[int, pd.DataFrame] = {}
-    silver_audit: Dict[str, Any] = {"by_year": {}}
+    if bronze_source is None:
+        bronze_df = load_dataframe(
+            BRONZE_TABLE,
+            paths.local_lakehouse_dir / "bronze_pede_raw.parquet",
+            spark=spark,
+            sort_by=["ano_origem", "row_index"],
+        )
+        sheets_by_year = {
+            int(yr): _expand_bronze_year(grp)
+            for yr, grp in bronze_df.groupby("ano_origem", sort=True)
+        }
+        reprocessed_from_bronze = True
+    elif isinstance(bronze_source, pd.DataFrame):
+        sheets_by_year = {
+            int(yr): _expand_bronze_year(grp)
+            for yr, grp in bronze_source.groupby("ano_origem", sort=True)
+        }
+        reprocessed_from_bronze = True
+    else:
+        sheets_by_year = bronze_source
+        reprocessed_from_bronze = False
 
-    for year in sorted(raw_sheets.keys()):
-        std_df, stats = _standardize_year_sheet(raw_sheets[year], year)
+    yearly_frames: Dict[int, pd.DataFrame] = {}
+    silver_audit: Dict[str, Any] = {
+        "reprocessed_from_bronze": reprocessed_from_bronze,
+        "by_year": {},
+    }
+
+    for year in sorted(sheets_by_year.keys()):
+        std_df, stats = _standardize_year_sheet(sheets_by_year[year], year)
         yearly_frames[year] = std_df
         silver_audit["by_year"][str(year)] = stats
 
     # Deterministic student_uid for 2022-2024 (RA verified consistent 600/600 & 690/690)
     for yr in (2022, 2023, 2024):
-        yearly_frames[yr]["student_uid"] = yearly_frames[yr]["_ra_raw"].map(
-            lambda ra: _sha256_short(f"pede_ra_v1:{ra}")
-        )
+        yearly_frames[yr]["student_uid"] = yearly_frames[yr]["_ra_hash_global"]
 
     # Deduplicate PEDE2025 exact duplicate students (RA-325 / RA-536) before linkage
     df25 = yearly_frames[2025].copy()
     df25["_inde_prev_r6"] = df25["_inde_24_prev"].round(6)
     df25["_inde_r6"] = df25["inde"].round(6)
     before_dedup = len(df25)
-    # Identify exact duplicates on (dob_hash, genero, ano_ingresso, inde_prev_r6, inde_r6)
-    # Only deduplicate rows where inde_prev_r6 is non-null (proven exact duplicate student)
     has_prev = df25["_inde_prev_r6"].notna() & df25["_dob_hash"].notna()
     dup_mask = pd.Series(False, index=df25.index)
     dup_mask.loc[has_prev] = df25.loc[has_prev].duplicated(
@@ -500,7 +666,6 @@ def build_silver_unified(
     df24 = yearly_frames[2024]
     df24_valid = df24[df24["inde"].notna() & df24["_dob_hash"].notna()].copy()
     df24_valid["_inde_r6"] = df24_valid["inde"].round(6)
-    # Ensure 1-to-1 lookup map in 2024
     df24_lookup_df = df24_valid.drop_duplicates(
         subset=["_dob_hash", "genero", "_inde_r6"], keep=False
     )
@@ -513,20 +678,52 @@ def build_silver_unified(
 
     linked_uids = []
     linked_count = 0
-    for dob_h, gen, inde_prev, ra_raw in zip(
-        df25["_dob_hash"], df25["genero"], df25["_inde_prev_r6"], df25["_ra_raw"]
+    for dob_h, gen, inde_prev, ra_yr_h in zip(
+        df25["_dob_hash"], df25["genero"], df25["_inde_prev_r6"], df25["_ra_hash_year"]
     ):
         key = (dob_h, gen, inde_prev)
         if pd.notna(inde_prev) and key in lookup_24:
             linked_uids.append(lookup_24[key])
             linked_count += 1
         else:
-            linked_uids.append(_sha256_short(f"pede_2025_only:{ra_raw}"))
+            linked_uids.append(_sha256_short(f"pede_2025_only:{ra_yr_h}"))
     df25["student_uid"] = linked_uids
     yearly_frames[2025] = df25
     silver_audit["linked_2024_to_2025_students"] = int(linked_count)
 
-    # Combine & drop internal raw/hash linkage helper columns (zero PII in Silver!)
+    # Audit 2025 veterans (ano_ingresso <= 2024) that had null INDE 24 and could not be linked 1:1
+    unlinked_veterans_2025 = int(
+        ((df25["ano_ingresso"] <= 2024) & df25["_inde_prev_r6"].isna()).sum()
+    )
+    silver_audit["unlinked_2025_veterans_null_inde24"] = unlinked_veterans_2025
+
+    # Combine all years with helper audit columns to audit longitudinal consistency
+    combined = pd.concat(
+        [yearly_frames[yr] for yr in sorted(yearly_frames.keys())],
+        ignore_index=True,
+    )
+    combined = combined.sort_values(["student_uid", "ano"], kind="mergesort").reset_index(drop=True)
+
+    # Audit cross-year gender & DOB mismatches across longitudinal student_uid
+    gender_nunique = combined.groupby("student_uid")["genero"].nunique()
+    dob_nunique = combined.dropna(subset=["_dob_hash"]).groupby("student_uid")["_dob_hash"].nunique()
+    silver_audit["longitudinal_audit"] = {
+        "students_with_gender_mismatch_across_years": int((gender_nunique > 1).sum()),
+        "students_with_dob_hash_mismatch_across_years": int((dob_nunique > 1).sum()),
+        "unlinked_2025_veterans_null_inde24": unlinked_veterans_2025,
+    }
+
+    # Causal longitudinal reconciliation of ano_ingresso (strictly using years <= current year):
+    # PEDE2024 and PEDE2025 truncated Ano ingresso >= 2021 for veteran students, causing artificial
+    # backward jumps in tempo_passos. cummin() ordered by ano fixes this with ZERO future leakage.
+    ano_ingresso_raw = combined["ano_ingresso"].copy()
+    ano_ingresso_reconciled = combined.groupby("student_uid")["ano_ingresso"].cummin()
+    reconciled_mask = (ano_ingresso_reconciled != ano_ingresso_raw) & ano_ingresso_raw.notna()
+    combined["ano_ingresso"] = ano_ingresso_reconciled
+    combined["tempo_passos"] = (combined["ano"].astype(float) - combined["ano_ingresso"]).clip(lower=0.0)
+    silver_audit["longitudinal_audit"]["ano_ingresso_reconciled_rows"] = int(reconciled_mask.sum())
+
+    # Drop internal raw/hash linkage helper columns (zero PII in Silver!)
     silver_cols = [
         "ano",
         "student_uid",
@@ -536,6 +733,7 @@ def build_silver_unified(
         "eh_universitario_ou_formado",
         "inde",
         "pedra",
+        "pedra_anterior",
         "ian",
         "ida",
         "ieg",
@@ -554,12 +752,9 @@ def build_silver_unified(
         "genero",
         "tipo_instituicao",
     ]
-    silver_df = pd.concat(
-        [yearly_frames[yr][silver_cols] for yr in sorted(yearly_frames.keys())],
-        ignore_index=True,
-    )
+    silver_df = _canonical_sort_dataframe(combined[silver_cols].copy(), sort_by=["ano", "student_uid"])
 
-    # Run strict Silver Data Quality suite
+    # Run strict Silver Data Quality suite (expanded with MED-04 checks)
     report = QualityReport(layer="silver")
     report.add(check_non_empty(silver_df, layer="silver", min_rows=4000))
     report.add(check_required_columns(silver_df, layer="silver", required_columns=silver_cols))
@@ -575,6 +770,20 @@ def build_silver_unified(
         report.add(check_numeric_range(silver_df, layer="silver", column=ind_col, min_val=0.0, max_val=10.0))
     report.add(check_numeric_range(silver_df, layer="silver", column="idade", min_val=5.0, max_val=35.0))
     report.add(check_numeric_range(silver_df, layer="silver", column="tempo_passos", min_val=0.0, max_val=15.0))
+    report.add(check_numeric_range(silver_df, layer="silver", column="defasagem", min_val=-8.0, max_val=5.0))
+    report.add(check_numeric_range(silver_df, layer="silver", column="num_av", min_val=0.0, max_val=10.0))
+    report.add(check_numeric_range(silver_df, layer="silver", column="ano_ingresso", min_val=2015.0, max_val=2025.0))
+    report.add(check_numeric_range(silver_df, layer="silver", column="fase_ord_harmonizada", min_val=0.0, max_val=13.0))
+    report.add(
+        check_longitudinal_monotonicity(
+            silver_df,
+            layer="silver",
+            entity_col="student_uid",
+            time_col="ano",
+            value_col="tempo_passos",
+            allow_equal=True,
+        )
+    )
     report.add(
         check_allowed_values(
             silver_df,
@@ -589,6 +798,15 @@ def build_silver_unified(
             silver_df,
             layer="silver",
             column="pedra",
+            allowed=["Quartzo", "Ágata", "Ametista", "Topázio"],
+            allow_null=True,
+        )
+    )
+    report.add(
+        check_allowed_values(
+            silver_df,
+            layer="silver",
+            column="pedra_anterior",
             allowed=["Quartzo", "Ágata", "Ametista", "Topázio"],
             allow_null=True,
         )

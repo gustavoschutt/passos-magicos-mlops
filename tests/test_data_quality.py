@@ -68,15 +68,17 @@ def test_phase_harmonization_handles_2025_restructuring_and_casa_magica() -> Non
 
 
 def test_compute_official_target_boundary_cases() -> None:
-    inde_t = pd.Series([6.5, 5.5, 7.2, 6.8, 8.5])
-    inde_t1 = pd.Series([5.99, 6.4, 6.85, 6.6, 7.1])
-    # Row 0: 5.99 < 6.0 -> 1 (Quartzo)
-    # Row 1: 6.4 in [6,7) and delta=+0.9 -> 0 (improved!)
-    # Row 2: 6.85 < 7.0 and delta=-0.35 <= -0.3 -> 1 (relevant drop below Ametista)
-    # Row 3: 6.6 < 7.0 and delta=-0.2 > -0.3 -> 0
-    # Row 4: 7.1 >= 7.0 despite delta=-1.4 -> 0 (still Ametista)
+    inde_t = pd.Series([6.5, 5.5, 7.2, 6.8, 8.5, 6.5, 7.4])
+    inde_t1 = pd.Series([5.99, 6.4, 6.85, 6.6, 7.1, 6.0, 7.0])
+    # Row 0: 5.99 <= 6.0 -> 1 (Quartzo)
+    # Row 1: 6.4 in (6,7] and delta=+0.9 -> 0 (improved!)
+    # Row 2: 6.85 <= 7.0 and delta=-0.35 <= -0.3 -> 1 (relevant drop in Ágata)
+    # Row 3: 6.6 <= 7.0 and delta=-0.2 > -0.3 -> 0
+    # Row 4: 7.1 > 7.0 despite delta=-1.4 -> 0 (still Ametista)
+    # Row 5: 6.0 <= 6.0 -> 1 (PEDE 2025 boundary: Quartzo <= 6.0)
+    # Row 6: 7.0 <= 7.0 and delta=-0.4 <= -0.3 -> 1 (PEDE 2025 boundary: Ágata <= 7.0)
     y = compute_official_target(inde_t, inde_t1)
-    assert y.tolist() == [1, 0, 1, 0, 0]
+    assert y.tolist() == [1, 0, 1, 0, 0, 1, 1]
 
 
 def test_compute_official_target_refuses_nan_collapse() -> None:
@@ -141,33 +143,85 @@ def test_add_engineered_features_parity() -> None:
                 "ieg_t": 8.0,
                 "iaa_t": 9.0,
                 "ips_t": 7.0,
-                "ipp_t": 7.5,
+                "ipp_t": 5.8,
                 "ipv_t": 6.8,
                 "defasagem_t": -1.0,
                 "idade_t": 13.0,
                 "tempo_passos_t": 2.0,
                 "fase_ord_t": 6.0,
-                "eh_casa_magica_t": 0,
                 "mat_t": 5.0,
                 "por_t": 6.0,
                 "ing_t": np.nan,
                 "num_av_t": 3.0,
                 "genero_t": "Feminino",
                 "tipo_instituicao_t": "Publica",
+                "pedra_anterior_t": "Ametista",
             }
         ]
     )
     out = add_engineered_features(df)
     for col in ALL_MODEL_FEATURES:
         assert col in out.columns
-    assert out["media_notas_t"].iloc[0] == pytest.approx(5.5)
+    # Collinear exact duplicates & zero-variance feature are intentionally excluded
+    for excluded in ("dist_quartzo_t", "dist_ametista_t", "media_notas_t", "eh_casa_magica_t"):
+        assert excluded not in ALL_MODEL_FEATURES
     assert out["tem_nota_ingles_t"].iloc[0] == 0.0
     assert out["abaixo_ametista_t"].iloc[0] == 1.0
     assert out["em_quartzo_t"].iloc[0] == 0.0
-    assert out["dist_quartzo_t"].iloc[0] == pytest.approx(0.4)
-    assert out["dist_ametista_t"].iloc[0] == pytest.approx(-0.6)
-    assert out["count_ind_below_6_t"].iloc[0] == 2.0
+    # ian_t=5.0, ida_t=5.5, ipp_t=5.8 are all <= 6.0 (ipp_t included!)
+    assert out["count_ind_below_6_t"].iloc[0] == 3.0
+    assert out["prop_ind_obs_below_6_t"].iloc[0] == pytest.approx(3.0 / 7.0)
+    # Pedra atual=Ágata (2.0) - Pedra anterior=Ametista (3.0) = -1.0
+    assert out["pedra_anterior_ord_t"].iloc[0] == 3.0
+    assert out["delta_pedra_anterior_t"].iloc[0] == -1.0
+    assert out["tem_historico_pedra_t"].iloc[0] == 1.0
     assert out["fase_grupo_t"].iloc[0] == "F5_a_F7"
+
+
+def test_razao_ida_ieg_preserves_nan_when_ieg_missing() -> None:
+    df = pd.DataFrame(
+        [
+            {
+                "inde_t": 6.4,
+                "ian_t": 5.0,
+                "ida_t": 5.5,
+                "ieg_t": np.nan,
+                "iaa_t": 9.0,
+                "ips_t": 7.0,
+                "ipp_t": np.nan,
+                "ipv_t": 6.8,
+                "defasagem_t": -1.0,
+                "idade_t": 13.0,
+                "tempo_passos_t": 2.0,
+                "fase_ord_t": 6.0,
+                "mat_t": 5.0,
+                "por_t": 6.0,
+                "ing_t": np.nan,
+                "num_av_t": 3.0,
+                "genero_t": "Feminino",
+                "tipo_instituicao_t": "Publica",
+                "pedra_anterior_t": None,
+            }
+        ]
+    )
+    out = add_engineered_features(df)
+    assert np.isnan(out["razao_ida_ieg_t"].iloc[0])
+    # 5 observed indicators (ieg_t and ipp_t missing), 2 below 6.0 -> 2/5 = 0.4
+    assert out["prop_ind_obs_below_6_t"].iloc[0] == pytest.approx(2.0 / 5.0)
+    assert out["tem_historico_pedra_t"].iloc[0] == 0.0
+
+
+def test_longitudinal_monotonicity_check() -> None:
+    from src.quality import check_longitudinal_monotonicity
+
+    ok_df = pd.DataFrame(
+        {"student_uid": ["u1", "u1", "u2", "u2"], "ano": [2022, 2023, 2022, 2023], "tempo_passos": [1.0, 2.0, 0.0, 1.0]}
+    )
+    bad_df = pd.DataFrame(
+        {"student_uid": ["u1", "u1"], "ano": [2023, 2024], "tempo_passos": [4.0, 3.0]}
+    )
+    assert check_longitudinal_monotonicity(ok_df, "silver", "student_uid", "ano", "tempo_passos").passed is True
+    assert check_longitudinal_monotonicity(bad_df, "silver", "student_uid", "ano", "tempo_passos").passed is False
 
 
 def test_phase_harmonization_captures_turma_7e_in_pede2023() -> None:

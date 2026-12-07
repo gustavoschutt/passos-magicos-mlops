@@ -1,18 +1,20 @@
 {
-  "registered_at_utc": "2026-12-03T13:34:07.602835+00:00",
+  "registered_at_utc": "2026-12-07T02:31:00.407142+00:00",
   "environment": "databricks_unity_catalog",
   "registry_uri": "databricks-uc",
   "model_name": "workspace.passos_magicos.passos_magicos_risco_t1",
-  "version": "1",
+  "version": "2",
   "alias": "champion",
   "alias_uri": "models:/workspace.passos_magicos.passos_magicos_risco_t1@champion",
-  "source_run_id": "fbfa5d0828cc429fa00f245739e8e11d",
-  "source_model_uri": "runs:/fbfa5d0828cc429fa00f245739e8e11d/model",
-  "champion_algorithm": "candidate_hgb_reg",
-  "frozen_threshold": 0.24,
+  "source_run_id": "37ab747b5d774d8b92f88867b55dcdd6",
+  "source_model_uri": "runs:/37ab747b5d774d8b92f88867b55dcdd6/model",
+  "champion_algorithm": "candidate_gb_reg",
+  "frozen_threshold": 0.21,
   "quality_gate_version": "v2_adr002_prevalence_normalized",
   "quality_gate_approved": true,
-  "input_schema_columns": 34,
+  "embedded_feature_engineering": true,
+  "embedded_pydantic_validation": true,
+  "input_schema_columns": 19,
   "input_schema": [
     {
       "type": "double",
@@ -76,11 +78,6 @@
     },
     {
       "type": "double",
-      "name": "eh_casa_magica_t",
-      "required": true
-    },
-    {
-      "type": "double",
       "name": "mat_t",
       "required": false
     },
@@ -100,76 +97,6 @@
       "required": false
     },
     {
-      "type": "double",
-      "name": "media_notas_t",
-      "required": false
-    },
-    {
-      "type": "double",
-      "name": "min_indicador_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "std_indicadores_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "gap_auto_desempenho_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "gap_engajamento_desempenho_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "razao_ida_ieg_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "dist_quartzo_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "dist_ametista_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "academic_composite_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "psychosocial_composite_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "count_ind_below_6_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "tem_nota_ingles_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "abaixo_ametista_t",
-      "required": true
-    },
-    {
-      "type": "double",
-      "name": "em_quartzo_t",
-      "required": true
-    },
-    {
       "type": "string",
       "name": "genero_t",
       "required": true
@@ -181,8 +108,8 @@
     },
     {
       "type": "string",
-      "name": "fase_grupo_t",
-      "required": true
+      "name": "pedra_anterior_t",
+      "required": false
     }
   ],
   "output_schema": [

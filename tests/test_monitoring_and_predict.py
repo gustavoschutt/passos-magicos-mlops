@@ -188,13 +188,14 @@ def test_persist_inference_logs_spark_handles_single_ok_and_error_records(tmp_pa
     assert batches[1][0][0]["flagged_for_triage"] is None
 
 
-def test_predictor_joblib_fallback_and_non_causal_signals(tmp_path: Path) -> None:
+def test_predictor_joblib_fallback_and_model_based_explainability(tmp_path: Path) -> None:
     import json
     import joblib
     from mlflow.exceptions import MlflowException
-    from sklearn.dummy import DummyClassifier
+    from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import Pipeline
-    from src.config import ALL_MODEL_FEATURES
+    from src.features import FeatureEngineeringTransformer
+    from src.serving_model import coerce_raw_input_dataframe
     from src.train import build_preprocessor
 
     cfg = PathConfig(
@@ -205,18 +206,19 @@ def test_predictor_joblib_fallback_and_non_causal_signals(tmp_path: Path) -> Non
     )
     cfg.ensure_dirs()
 
-    # Fit tiny pipeline on synthetic valid payloads so joblib bundle is genuine
+    # Fit tiny skew-free pipeline on synthetic valid payloads so joblib bundle is genuine
     demos = get_synthetic_demo_payloads()
-    from src.features import add_engineered_features
+    rows = [demos["valid_high_risk"], demos["valid_watch"], demos["valid_stable"]] * 6
+    X_fit = coerce_raw_input_dataframe(pd.DataFrame(rows))
+    y_fit = np.array([1, 0, 0] * 6)
 
-    rows = [demos["valid_high_risk"], demos["valid_watch"], demos["valid_stable"]] * 4
-    raw_df = pd.DataFrame(rows)
-    for col in ("ipp_t", "mat_t", "por_t", "ing_t", "num_av_t"):
-        raw_df[col] = pd.to_numeric(raw_df[col], errors="coerce").astype("float64")
-    X_fit = add_engineered_features(raw_df)[ALL_MODEL_FEATURES]
-    y_fit = np.array([1, 0, 0] * 4)
-
-    pipe = Pipeline([("prep", build_preprocessor()), ("clf", DummyClassifier(strategy="prior"))])
+    pipe = Pipeline(
+        [
+            ("fe", FeatureEngineeringTransformer()),
+            ("prep", build_preprocessor()),
+            ("clf", LogisticRegression(C=1.0, max_iter=500)),
+        ]
+    )
     pipe.fit(X_fit, y_fit)
     joblib.dump(pipe, cfg.artifacts_dir / "champion_model.joblib")
 
@@ -224,13 +226,19 @@ def test_predictor_joblib_fallback_and_non_causal_signals(tmp_path: Path) -> Non
         "numeric_features": {
             "inde_t": {"mean": 7.0, "std": 1.0, "median": 7.1},
             "ida_t": {"mean": 6.5, "std": 1.2, "median": 6.6},
-        }
+            "ieg_t": {"mean": 8.0, "std": 1.0, "median": 8.2},
+            "ips_t": {"mean": 6.9, "std": 1.0, "median": 6.89},
+        },
+        "categorical_features": {
+            "genero_t": {"Feminino": 0.52, "Masculino": 0.48},
+            "tipo_instituicao_t": {"Publica": 0.85, "Privada_Bolsa_Parceria": 0.15},
+        },
     }
     (cfg.artifacts_dir / "reference_feature_stats.json").write_text(json.dumps(ref_stats), encoding="utf-8")
 
     # 1) Unapproved gate MUST refuse fallback
     bad_meta = {
-        "champion_model_name": "dummy",
+        "champion_model_name": "logreg",
         "champion_run_id": "12345678abcd",
         "frozen_threshold": 0.24,
         "tier_high_risk_threshold": 0.39,
@@ -255,10 +263,24 @@ def test_predictor_joblib_fallback_and_non_causal_signals(tmp_path: Path) -> Non
         "por_t": None,
         "ing_t": None,
         "num_av_t": None,
+        "pedra_anterior_t": None,
     }
     res = pred.predict_single(minimal_valid, log_telemetry=True)
     assert res["status"] == "ok"
     assert res["inference_backend"] == "local_joblib_bundle_fallback"
-    labels = {s["interpretation"] for s in res["top_contributing_signals"]}
-    assert "fator_protetivo" not in labels
-    assert "sinal_favoravel" in labels
+    assert len(res["top_contributing_signals"]) > 0
+    for sig in res["top_contributing_signals"]:
+        assert sig["interpretation"] in ("aumenta_risco", "reduz_risco", "efeito_neutro")
+        if sig["interpretation"] == "aumenta_risco":
+            assert sig["delta_probability"] > 0.0
+        elif sig["interpretation"] == "reduz_risco":
+            assert sig["delta_probability"] < 0.0
+
+    # Verify @model_validator error summary is NEVER truncated (MED-01)
+    bad_res = pred.predict_single(demos["invalid_impossible_tenure"], log_telemetry=True)
+    assert bad_res["status"] == "validation_error"
+    assert bad_res["errors"][0]["field"] == "model_validator"
+    logs = load_inference_logs(path_config=cfg)
+    err_log = logs[logs["status"] == "validation_error"].iloc[-1]
+    assert "model_validator" in err_log["error_summary"]
+    assert not err_log["error_summary"].strip().endswith(":")

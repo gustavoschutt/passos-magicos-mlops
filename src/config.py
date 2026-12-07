@@ -30,9 +30,11 @@ MONITORING_LOGS_TABLE = (
 )
 
 # Target definition constants (prospective longitudinal t -> t+1)
+# Aligned to PEDE 2025 official Pedra cutoffs: Quartzo <= 6.0, Ágata <= 7.0
 TARGET_COL = "risco_acompanhamento_t1"
 QUARTZO_CUTOFF = 6.0
 AMETISTA_CUTOFF = 7.0
+TOPAZIO_CUTOFF = 8.0
 DROP_DELTA_CUTOFF = -0.3
 
 # Temporal split definition (strict out-of-time separation)
@@ -40,7 +42,9 @@ DEV_TRANSITIONS: Tuple[Tuple[int, int], ...] = ((2022, 2023), (2023, 2024))
 OOT_TRANSITIONS: Tuple[Tuple[int, int], ...] = ((2024, 2025),)
 RANDOM_STATE = 42
 
-# Exact input features available at the end of cycle t (zero leakage, 1:1 with inference API)
+# Exact raw input features available at the end of cycle t (zero leakage, 1:1 with inference API).
+# Note: eh_casa_magica_t is excluded from model features due to zero variance across 100% of Dev
+# (2022->2023 and 2023->2024), remaining only as an audit/sensitivity column in Gold.
 RAW_NUMERIC_INPUT_FEATURES: List[str] = [
     "inde_t",
     "ian_t",
@@ -54,7 +58,6 @@ RAW_NUMERIC_INPUT_FEATURES: List[str] = [
     "idade_t",
     "tempo_passos_t",
     "fase_ord_t",
-    "eh_casa_magica_t",
     "mat_t",
     "por_t",
     "ing_t",
@@ -64,23 +67,31 @@ RAW_NUMERIC_INPUT_FEATURES: List[str] = [
 RAW_CATEGORICAL_INPUT_FEATURES: List[str] = [
     "genero_t",
     "tipo_instituicao_t",
+    "pedra_anterior_t",
 ]
 
+RAW_INPUT_FEATURES: List[str] = (
+    RAW_NUMERIC_INPUT_FEATURES + RAW_CATEGORICAL_INPUT_FEATURES
+)
+
+# Collinear exact duplicates (dist_quartzo_t, dist_ametista_t, media_notas_t) were removed
+# to preserve permutation_importance interpretability and avoid redundant tree splits.
 ENGINEERED_NUMERIC_FEATURES: List[str] = [
-    "media_notas_t",
     "min_indicador_t",
     "std_indicadores_t",
     "gap_auto_desempenho_t",
     "gap_engajamento_desempenho_t",
     "razao_ida_ieg_t",
-    "dist_quartzo_t",
-    "dist_ametista_t",
     "academic_composite_t",
     "psychosocial_composite_t",
     "count_ind_below_6_t",
+    "prop_ind_obs_below_6_t",
     "tem_nota_ingles_t",
     "abaixo_ametista_t",
     "em_quartzo_t",
+    "pedra_anterior_ord_t",
+    "delta_pedra_anterior_t",
+    "tem_historico_pedra_t",
 ]
 
 ENGINEERED_CATEGORICAL_FEATURES: List[str] = [
@@ -90,19 +101,31 @@ ENGINEERED_CATEGORICAL_FEATURES: List[str] = [
 MODEL_NUMERIC_FEATURES: List[str] = (
     RAW_NUMERIC_INPUT_FEATURES + ENGINEERED_NUMERIC_FEATURES
 )
-MODEL_CATEGORICAL_FEATURES: List[str] = (
-    RAW_CATEGORICAL_INPUT_FEATURES + ENGINEERED_CATEGORICAL_FEATURES
-)
+# pedra_anterior_t is transformed into ordinal/delta/history numeric features inside the pipeline
+MODEL_CATEGORICAL_FEATURES: List[str] = [
+    "genero_t",
+    "tipo_instituicao_t",
+] + ENGINEERED_CATEGORICAL_FEATURES
 ALL_MODEL_FEATURES: List[str] = MODEL_NUMERIC_FEATURES + MODEL_CATEGORICAL_FEATURES
 
 # Optional features in the serving contract (nullable in MLflow signature & Pydantic)
+OPTIONAL_RAW_INPUT_FEATURES: Tuple[str, ...] = (
+    "ipp_t",
+    "mat_t",
+    "por_t",
+    "ing_t",
+    "num_av_t",
+    "pedra_anterior_t",
+)
 OPTIONAL_MODEL_FEATURES: Tuple[str, ...] = (
     "ipp_t",
     "mat_t",
     "por_t",
     "ing_t",
     "num_av_t",
-    "media_notas_t",
+    "pedra_anterior_t",
+    "pedra_anterior_ord_t",
+    "delta_pedra_anterior_t",
 )
 
 # Explicit Data Leakage & PII Exclusion Matrix (enforced programmatically)
@@ -157,10 +180,11 @@ FORBIDDEN_LEAKAGE_AND_PII_COLUMNS: Dict[str, str] = {
 
 @dataclass(frozen=True)
 class QualityGateConfig:
-    """A priori Quality Gate criteria defined strictly BEFORE model training.
+    """A priori Quality Gate criteria defined strictly on Dev/Val CV BEFORE touching OOT.
 
-    Supports both Gate v1 (absolute PR-AUC floor) and Gate v2 (ADR-002:
-    prevalence-invariant PR-AUC lift >= 1.90x + stricter +0.05 gain over baseline).
+    Supports Gate v1 (legacy absolute PR-AUC floor) and Gate v2 (ADR-002:
+    prevalence-invariant PR-AUC lift >= 1.90x + stricter +0.05 gain over baseline,
+    formulated strictly on Dev/Val properties without inspecting OOT).
     """
 
     gate_version: str = "v2_adr002_prevalence_normalized"

@@ -1,8 +1,8 @@
 {
   "layer": "bronze",
   "passed": true,
-  "executed_count": 12,
-  "passed_count": 12,
+  "executed_count": 16,
+  "passed_count": 16,
   "failed_count": 0,
   "checks": [
     {
@@ -30,6 +30,14 @@
       "details": ""
     },
     {
+      "name": "content_duplicates_PEDE2022",
+      "layer": "bronze_PEDE2022",
+      "passed": true,
+      "observed": 0,
+      "expected": "<= 0 duplicate content rows",
+      "details": "checked_non_null_rows=0"
+    },
+    {
       "name": "non_empty_table",
       "layer": "bronze_PEDE2023",
       "passed": true,
@@ -52,6 +60,14 @@
       "observed": 0,
       "expected": "0 duplicate key rows",
       "details": ""
+    },
+    {
+      "name": "content_duplicates_PEDE2023",
+      "layer": "bronze_PEDE2023",
+      "passed": true,
+      "observed": 0,
+      "expected": "<= 0 duplicate content rows",
+      "details": "checked_non_null_rows=931"
     },
     {
       "name": "non_empty_table",
@@ -78,6 +94,14 @@
       "details": ""
     },
     {
+      "name": "content_duplicates_PEDE2024",
+      "layer": "bronze_PEDE2024",
+      "passed": true,
+      "observed": 0,
+      "expected": "<= 0 duplicate content rows",
+      "details": "checked_non_null_rows=1054"
+    },
+    {
       "name": "non_empty_table",
       "layer": "bronze_PEDE2025",
       "passed": true,
@@ -100,6 +124,14 @@
       "observed": 0,
       "expected": "0 duplicate key rows",
       "details": ""
+    },
+    {
+      "name": "content_duplicates_PEDE2025",
+      "layer": "bronze_PEDE2025",
+      "passed": true,
+      "observed": 1,
+      "expected": "<= 1 duplicate content rows",
+      "details": "checked_non_null_rows=754"
     }
   ]
 }
