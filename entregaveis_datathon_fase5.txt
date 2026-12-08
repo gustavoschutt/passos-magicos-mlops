@@ -184,16 +184,23 @@ Arquivos versionados no repositório:
 - Relatório Técnico (PDF)           : docs/relatorio_tecnico_passos_magicos_mlops.pdf
 - Apresentação Executiva (12 Slides): docs/apresentacao_passos_magicos_mlops.pptx
 - Painel visual evidências Databricks: docs/evidencias/databricks_live_evidence_summary.png
+- Capturas Full HD ao vivo (UI/DBX) : docs/evidencias/streamlit_ui_live_screenshot.png,
+  docs/evidencias/databricks_nb01_live_screen.png, docs/evidencias/databricks_nb03_live_screen.png
 - Exports HTML das 3 tasks Databricks: docs/evidencias/databricks_run_01..03.html
 - Base editorial Markdown           : docs/relatorio_e_slides.md
 
 --------------------------------------------------------------------------------
-10. VÍDEO DEMONSTRATIVO (ATÉ 5 MINUTOS)
+10. VÍDEO DEMONSTRATIVO (ATÉ 5 MINUTOS — DURAÇÃO VERIFICADA: 04:51 | FULL HD)
 --------------------------------------------------------------------------------
-Roteiro cronometrado atualizado para gravação humana ao vivo na Databricks + Streamlit
-(alvo 04:45, <= 5 min, com integrante do grupo narrando e demonstrando as telas):
-- Roteiro atualizado: docs/roteiro_video_4min45s.md
-- Deck oficial sincronizado (12 slides em ordem 01->12): docs/apresentacao_passos_magicos_mlops.pptx
-- Link YouTube atual (substituir pelo link da gravação humana final antes da submissão no portal FIAP):
+Arquivo MP4 Full HD (1920x1080, H.264/AAC 48kHz, 04:51, 14 cenas em ordem exata
+01->12 + telas reais do Notebook Databricks Serverless e da interface Streamlit
+ao vivo, sem slides invertidos e com pronúncia PT-BR ajustada):
+- Arquivo local pronto para upload no YouTube:
+  ../apresentacao_passos_magicos_mlops.mp4 (10,4 MB)
+- Trilha de áudio sincronizada (04:51) versionada no repositório:
+  https://github.com/gustavoschutt/passos-magicos-mlops/blob/main/docs/apresentacao_passos_magicos_mlops.mp3
+- Roteiro cronometrado (para eventual regravação/overlay com webcam do grupo):
+  docs/roteiro_video_4min45s.md
+- Link YouTube atual (substituir após publicar o novo MP4 de 04:51 no YouTube):
   https://youtu.be/6G7qkLthO44
 ================================================================================
