@@ -201,6 +201,6 @@ ao vivo, sem slides invertidos e com pronúncia PT-BR ajustada):
   https://github.com/gustavoschutt/passos-magicos-mlops/blob/main/docs/apresentacao_passos_magicos_mlops.mp3
 - Roteiro cronometrado (para eventual regravação/overlay com webcam do grupo):
   docs/roteiro_video_4min45s.md
-- Link YouTube atual (substituir após publicar o novo MP4 de 04:51 no YouTube):
-  https://youtu.be/6G7qkLthO44
+- Link oficial do vídeo demonstrativo no YouTube (1920x1080 Full HD, 04:51, Não listado):
+  https://youtu.be/sF8q2Fhjb4Q
 ================================================================================
